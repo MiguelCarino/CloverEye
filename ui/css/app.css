@@ -5028,6 +5028,37 @@ button.post__id:hover {
   background: var(--surface-2);
 }
 
+/* In the app the picture is a native view laid over this box (embed.rs);
+   the box shows a note when the view is hidden (a dialog or menu over the
+   player) or could not open. */
+.embed-player__view {
+  display: grid;
+  place-items: center;
+  min-height: 64px;
+}
+
+/* A native view is square and CSS cannot round it: the box's bottom
+   corners are square too, so the view never draws past the frame. */
+.embed-player--native {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.embed-player__note {
+  margin: 0;
+  padding: var(--space-3);
+  max-width: 36ch;
+  color: #c8c8c8;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.embed-player--audio .embed-player__note {
+  color: var(--text-faint);
+}
+
 /* ------------------------------------------------ display switches (Posts) */
 
 .post__time[data-rel-time] {

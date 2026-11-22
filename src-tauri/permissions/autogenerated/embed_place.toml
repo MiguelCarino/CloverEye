@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-embed-place"
+description = "Enables the embed_place command without any pre-configured scope."
+commands.allow = ["embed_place"]
+
+[[permission]]
+identifier = "deny-embed-place"
+description = "Denies the embed_place command without any pre-configured scope."
+commands.deny = ["embed_place"]

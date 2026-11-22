@@ -425,6 +425,15 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
        *  freeing a model's memory ({ supported, unloaded, name }). */
       aiLoaded: (kind, port) => invoke('ai_loaded', { kind, port }),
       aiUnload: (kind, port, model) => invoke('ai_unload', { kind, port, model }),
+      /** The embed player's picture: a web view of the app's own over the
+       *  player's box (embed.rs; embeds.js keeps it placed). `rect` is
+       *  { x, y, width, height, viewWidth } in the page's CSS pixels. */
+      embed: {
+        open: (src, rect) => invoke('embed_open', { src, rect }),
+        place: (rect) => invoke('embed_place', { rect }),
+        show: (visible) => invoke('embed_show', { visible: Boolean(visible) }),
+        close: () => invoke('embed_close'),
+      },
       window: {
         available: Boolean(tauri.window?.getCurrentWindow),
         minimize: () => win()?.minimize(),
@@ -1003,7 +1012,27 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       const was = aiLoadedModels.delete(model);
       return { supported: true, unloaded: was, name: model };
     },
+    // The browser plays embeds in a frame (embeds.js). ?mock-embed=native
+    // pretends to be the app's own view instead: nothing loads, every call
+    // is kept in globalThis.__ceEmbedCalls; ?mock-embed=native-fail refuses
+    // to open.
+    embed: mock.embed === 'native' || mock.embed === 'native-fail' ? mockEmbed(mock.embed === 'native-fail') : null,
     window: { available: false, minimize() {}, toggleMaximize() {}, close() {}, setTitle() {} },
+  };
+}
+
+/** The mock's stand-in for the app's embed view: records the calls. */
+function mockEmbed(fail) {
+  const calls = (globalThis.__ceEmbedCalls = []);
+  const note = (op, arg) => {
+    calls.push(arg === undefined ? [op] : [op, arg]);
+    return Promise.resolve();
+  };
+  return {
+    open: (src, rect) => (fail ? Promise.reject(new Error('The player opens only the video sites CloverEye knows.')) : note('open', { src, rect })),
+    place: (rect) => note('place', rect),
+    show: (visible) => note('show', Boolean(visible)),
+    close: () => note('close'),
   };
 }
 
@@ -1027,6 +1056,7 @@ export function mockOptionsFromSearch(search) {
   if (p.get('mock-captcha')) o.captcha = p.get('mock-captcha');
   if (p.get('mock-save')) o.save = p.get('mock-save');
   if (p.get('mock-ai')) o.ai = p.get('mock-ai');
+  if (p.get('mock-embed')) o.embed = p.get('mock-embed');
   if (p.has('mock-delay')) {
     const n = Number(p.get('mock-delay'));
     if (Number.isFinite(n) && n >= 0) o.delayMs = n;

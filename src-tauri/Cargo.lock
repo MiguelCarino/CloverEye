@@ -479,6 +479,7 @@ dependencies = [
  "clovereye-fetch",
  "clovereye-ffcheck",
  "gtk",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "soup3-sys",
@@ -488,6 +489,9 @@ dependencies = [
  "tokio",
  "ureq",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
+ "wry",
 ]
 
 [[package]]

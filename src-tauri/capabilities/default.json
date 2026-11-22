@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Every CloverEye window (main and the extra ones, w-*): the app commands the UI calls, settings events, window controls for the custom title bar (and its title, for the task bar), and opening the site's rules page, the reverse image search sites and the thread archives in the system browser; links in posts open there too, through open_link (http and https only). The hidden post helper is not in this list; it has its own capability with one command.",
+  "description": "Every CloverEye window (main and the extra ones, w-*): the app commands the UI calls, settings events, window controls for the custom title bar (and its title, for the task bar), and opening the site's rules page, the reverse image search sites and the thread archives in the system browser; links in posts open there too, through open_link (http and https only). The hidden post helper is not in this list; it has its own capability with one command. The embed player's own view (embed.rs) is not a Tauri webview and has no IPC at all; the embed-* commands only let a window's page place its player.",
   "windows": [
     "main",
     "w-*"
@@ -45,6 +45,10 @@
     "allow-ai-stop",
     "allow-ai-loaded",
     "allow-ai-unload",
+    "allow-embed-open",
+    "allow-embed-place",
+    "allow-embed-show",
+    "allow-embed-close",
     "core:event:default",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

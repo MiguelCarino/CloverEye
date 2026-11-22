@@ -115,6 +115,8 @@ static LOG: Mutex<Log> = Mutex::new(Log {
 /// CloverEye turned WebKit's DMA-BUF renderer off itself (main.rs).
 pub static DMABUF_GUARD_SET: AtomicBool = AtomicBool::new(false);
 pub static HTTP1_GUARD_SET: AtomicBool = AtomicBool::new(false);
+/// CloverEye turned WebKit's GL video sink off itself (main.rs).
+pub static GL_SINK_GUARD_SET: AtomicBool = AtomicBool::new(false);
 
 /// Detailed logs from the setting (Settings › Diagnostics).
 static DETAIL_SETTING: AtomicBool = AtomicBool::new(false);
@@ -649,6 +651,12 @@ fn webkit_lines(out: &mut String) {
         Err(_) => "GStreamer's own choice".to_string(),
     };
     out.push_str(&format!("Video decoders: {hw}\n"));
+    let sink = match std::env::var("WEBKIT_GST_DISABLE_GL_SINK") {
+        Ok(_) if GL_SINK_GUARD_SET.load(Ordering::SeqCst) => "frames converted on the processor (CloverEye: the GL sink draws 10-bit and 4:2:2/4:4:4 video wrong; CLOVEREYE_GL_VIDEO=1 keeps it)".to_string(),
+        Ok(v) => format!("WEBKIT_GST_DISABLE_GL_SINK={v} (set outside CloverEye)"),
+        Err(_) => "GL sink".to_string(),
+    };
+    out.push_str(&format!("Video drawing: {sink}\n"));
     let (a, b, c) = soup_version();
     let http = match std::env::var("SOUP_FORCE_HTTP1") {
         Ok(_) if HTTP1_GUARD_SET.load(Ordering::SeqCst) => "HTTP/1.1 (CloverEye: this libsoup is older than 3.8; CLOVEREYE_HTTP2=1 keeps HTTP/2)".to_string(),
@@ -764,7 +772,8 @@ pub fn startup(app: &tauri::AppHandle) {
         ("packaging", packaging().to_string()),
     ];
     if let Ok(s) = std::env::var("XDG_SESSION_TYPE") {
-        f.push(("session", s));
+        // "display", not "session": scrub() blanks a field named session
+        f.push(("display", s));
     }
     #[cfg(target_os = "linux")]
     {
@@ -777,6 +786,7 @@ pub fn startup(app: &tauri::AppHandle) {
         f.push(("http1_guard", HTTP1_GUARD_SET.load(Ordering::SeqCst).to_string()));
         let nv_off = std::env::var("GST_PLUGIN_FEATURE_RANK").is_ok_and(|v| v.contains("nvvp9dec:NONE")) && std::env::var_os("CLOVEREYE_HW_VIDEO").is_none();
         f.push(("nvidia_decoders_off", nv_off.to_string()));
+        f.push(("gl_video_sink_off", GL_SINK_GUARD_SET.load(Ordering::SeqCst).to_string()));
     }
     f.push(("windows", app.webview_windows().len().to_string()));
     f.push(("detailed", detailed().to_string()));
@@ -1105,7 +1115,7 @@ mod tests {
         assert_eq!(scrub("t-response=03AFcWeA5abc pwd=hunter2 status=ok"), "t-response=(removed) pwd=(removed) status=ok");
         assert_eq!(scrub("challenge 3f9a7c21b8e04d5a9c1f2e3d4b5a6978a1b2c3d4 sent"), "challenge (token) sent");
         // words, numbers, model names and the time are left alone
-        for keep in ["model=llama3.1:8b", "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M", "lmstudio-community/meta-llama-3.1-8b-instruct", "thread=1793731659876000", "10:04:12.345", "kind=ollama port=11434"] {
+        for keep in ["model=llama3.1:8b", "hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M", "lmstudio-community/meta-llama-3.1-8b-instruct", "thread=1793731659876000", "10:04:12.345", "kind=ollama port=11434", "display=wayland gl_video_sink_off=true"] {
             assert_eq!(scrub(keep), keep);
         }
         if let Some(h) = home() {

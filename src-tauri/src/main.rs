@@ -20,6 +20,7 @@ use tauri::{Emitter, EventTarget, Manager};
 #[macro_use]
 mod diag;
 mod ai;
+mod embed;
 mod extra;
 mod library;
 mod links;
@@ -525,6 +526,24 @@ fn video_decoder_ranks() {
     std::env::set_var("GST_PLUGIN_FEATURE_RANK", ranks.join(","));
 }
 
+/// WebKitGTK's GL video sink draws some software-decoded formats with the
+/// wrong colours: 10-bit H.264 and AV1 come out pink, and H.264 with 4:2:2
+/// or 4:4:4 colour comes out green (seen with WebKitGTK 2.54.2 and
+/// GStreamer 1.28 on NVIDIA, where avdec_h264 and dav1ddec hand those
+/// formats to glcolorconvert). Without the GL sink, WebKit converts each
+/// frame on the processor and every format draws right, for about a tenth
+/// of one core more on a 1080p video. WEBKIT_GST_DISABLE_GL_SINK set by hand
+/// wins; CLOVEREYE_GL_VIDEO=1 keeps the GL sink.
+#[cfg(target_os = "linux")]
+fn gl_video_sink_guard() {
+    let keep = std::env::var_os("CLOVEREYE_GL_VIDEO").is_some_and(|v| v != "0" && !v.is_empty());
+    if keep || std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_some() {
+        return;
+    }
+    std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
+    diag::GL_SINK_GUARD_SET.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// libsoup before 3.8 (Ubuntu 22.04's 3.0.7, which the AppImage bundles;
 /// 24.04's 3.4.4; 26.04's 3.6.6) fails an HTTP/2 answer from
 /// mcl.spur.us with "HTTP/2 Error: NO_ERROR", where 3.8.1 reads it. The
@@ -565,6 +584,7 @@ fn main() {
         appimage_fonts();
         webkit_exit_crash_guard();
         video_decoder_ranks();
+        gl_video_sink_guard();
         http1_guard();
     }
     tauri::Builder::default()
@@ -591,6 +611,8 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 extra::side_buttons(&w);
             }
+            // debug builds: CLOVEREYE_EMBED_SELFTEST=<embed address> (embed.rs)
+            embed::selftest::start(app.handle());
             if let Ok(board) = std::env::var("CLOVEREYE_TRY_CAPTCHA") {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -635,6 +657,7 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = event {
                 closing::done(window.label());
                 let app = window.app_handle();
+                embed::window_gone(app, window.label());
                 if window.label() == extra::AGENT_LABEL {
                     extra::agent_closed(app);
                 }
@@ -689,7 +712,11 @@ fn main() {
             ai::ai_chat,
             ai::ai_stop,
             ai::ai_loaded,
-            ai::ai_unload
+            ai::ai_unload,
+            embed::embed_open,
+            embed::embed_place,
+            embed::embed_show,
+            embed::embed_close
         ])
         .build(tauri::generate_context!())
         .expect("error while running CloverEye")

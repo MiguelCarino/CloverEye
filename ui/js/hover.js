@@ -16,13 +16,12 @@ const DELAY_MS = 120;
 const GAP = 16; // from the pointer
 const MARGIN = 12; // from the window edges
 
-/** Where the preview goes: beside the pointer on the side with more room,
- *  fitted to the window. Pure, so it can be tested. */
-export function placePreview({ x, y, w, h, vw, vh }) {
-  const roomRight = vw - x - GAP - MARGIN;
-  const roomLeft = x - GAP - MARGIN;
-  const right = roomRight >= roomLeft;
-  const maxW = Math.max(80, right ? roomRight : roomLeft);
+const MIN_ROOM = 120; // the smallest room worth moving the preview into
+
+/** The preview beside the pointer at `x` (on its right or left), fitted to
+ *  the window above `vh`. */
+function fit({ x, y, w, h, vw, vh }, right) {
+  const maxW = Math.max(80, right ? vw - x - GAP - MARGIN : x - GAP - MARGIN);
   const maxH = Math.max(80, vh - 2 * MARGIN);
   const scale = Math.min(1, maxW / (w || maxW), maxH / (h || maxH));
   const width = Math.round((w || maxW) * scale);
@@ -31,6 +30,30 @@ export function placePreview({ x, y, w, h, vw, vh }) {
   const top = Math.min(Math.max(MARGIN, y - height / 2), vh - MARGIN - height);
   return { left: Math.round(left), top: Math.round(top), width, height };
 }
+
+const apart = (p, a) => p.left + p.width <= a.left + 1 || a.right <= p.left + 1 || p.top + p.height <= a.top + 1 || a.bottom <= p.top + 1;
+
+/** Where the preview goes: beside the pointer on the side with more room,
+ *  fitted to the window. With `avoid` (the app's embed view, which draws
+ *  above the page and would hide), it keeps clear of that box when there
+ *  is room: above it, or past its side. Pure, so it can be tested. */
+export function placePreview({ x, y, w, h, vw, vh, avoid = null }) {
+  const right = vw - x >= x;
+  const p = fit({ x, y, w, h, vw, vh }, right);
+  if (!avoid || apart(p, avoid)) return p;
+  const tries = [];
+  if (avoid.top - 2 * MARGIN >= MIN_ROOM) tries.push(fit({ x, y, w, h, vw, vh: avoid.top }, right));
+  if (right && vw - avoid.right - GAP - MARGIN >= MIN_ROOM) tries.push(fit({ x: Math.max(x, avoid.right), y, w, h, vw, vh }, true));
+  if (!right && avoid.left - GAP - MARGIN >= MIN_ROOM) tries.push(fit({ x: Math.min(x, avoid.left), y, w, h, vw, vh }, false));
+  const clear = tries.filter((t) => apart(t, avoid));
+  return clear.length ? clear.reduce((a, b) => (b.width * b.height > a.width * a.height ? b : a)) : p;
+}
+
+/** The app's embed view on the page (its box), if one is open. */
+const embedView = (doc) => {
+  const v = doc.querySelector('.embed-player--native .embed-player__view');
+  return v && !v.closest('[hidden]') ? v.getBoundingClientRect() : null;
+};
 
 /** Is `t` the same file as the one `was` stood for (a redrawn copy)? */
 export const sameFile = (t, was) => Boolean(t && was && t.dataset.preview && t.dataset.preview === was.dataset.preview);
@@ -72,7 +95,7 @@ export function installHoverPreview(doc = document) {
     if (!target || box.hidden) return;
     if (!target.isConnected && !follow()) return;
     const { w, h } = size();
-    const p = placePreview({ x: last.x, y: last.y, w, h, vw: doc.documentElement.clientWidth, vh: doc.documentElement.clientHeight });
+    const p = placePreview({ x: last.x, y: last.y, w, h, vw: doc.documentElement.clientWidth, vh: doc.documentElement.clientHeight, avoid: embedView(doc) });
     Object.assign(box.style, { left: `${p.left}px`, top: `${p.top}px`, width: `${p.width}px`, height: `${p.height}px` });
   }
 

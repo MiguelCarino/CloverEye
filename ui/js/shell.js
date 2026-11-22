@@ -1019,7 +1019,8 @@ export function openShell({
   }
 
   // One player for the window, outside the panes, so redraws never reload it.
-  const player = createEmbedPlayer({ openLink });
+  // In the app its picture is the app's own view (bridge.embed, embed.rs).
+  const player = createEmbedPlayer({ openLink, native: bridge?.embed || null });
   const postLinks = () => ({
     open: openLink,
     embeds: settings.embeds?.mode || 'click',

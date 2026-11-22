@@ -31,6 +31,18 @@ test('the translator: exact strings, patterns, parts that are phrases, spaces ke
   void compile;
 });
 
+test('the embed player errors from the core read in the language, inside the box sentence', async () => {
+  const mod = await import('../ui/js/i18n.js');
+  const ja = JSON.parse(readFileSync(join(ROOT, 'ui/i18n/ja.json'), 'utf8'));
+  await mod.setLanguage('ja', { load: async () => ja });
+  // embed.rs returns these; embeds.js shows them inside "The player could not open here: {0}"
+  for (const e of ["The player's view could not be made: WebView2 error", "The player's address could not be opened: refused", 'The player did not answer.', 'The window has no page to put the player over.']) {
+    const out = tr('The player could not open here: ' + e);
+    assert.ok(!/The player|The window/.test(out), out);
+  }
+  await mod.setLanguage('en');
+});
+
 test('the language follows the system unless one is chosen', () => {
   assert.equal(resolveLang('system', ['es-MX', 'en']), 'es');
   assert.equal(resolveLang('system', ['pt-PT']), 'pt-BR');

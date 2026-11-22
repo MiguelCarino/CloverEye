@@ -73,3 +73,24 @@ test('placePreview: beside the pointer, never outside the window, never upscaled
   const tall = placePreview({ x: 640, y: 790, w: 500, h: 2000, vw, vh });
   assert.ok(tall.height <= vh - 24 && tall.top + tall.height <= vh - 12);
 });
+
+test('placePreview: keeps clear of the embed view when there is room', () => {
+  const vw = 1280;
+  const vh = 800;
+  const avoid = { left: 17, top: 474, right: 495, bottom: 743 };
+  const hits = (p) => !(p.left + p.width <= avoid.left + 1 || avoid.right <= p.left + 1 || p.top + p.height <= avoid.top + 1 || avoid.bottom <= p.top + 1);
+  // the probe's thumbnails: previews that reached the player's right side
+  for (const at of [{ x: 432, y: 470 }, { x: 432, y: 470, w: 1600, h: 900 }, { x: 300, y: 700 }, { x: 200, y: 300, w: 400, h: 1200 }]) {
+    const plain = placePreview({ x: at.x, y: at.y, w: at.w || 1640, h: at.h || 922, vw, vh });
+    const p = placePreview({ x: at.x, y: at.y, w: at.w || 1640, h: at.h || 922, vw, vh, avoid });
+    assert.ok(hits(plain), 'it reached the player before');
+    assert.ok(!hits(p), JSON.stringify({ at, p }));
+    assert.ok(p.left >= 12 && p.top >= 12 && p.left + p.width <= vw - 12 && p.top + p.height <= vh - 12, 'inside the window');
+  }
+  // a preview nowhere near it stays where it was
+  const far = placePreview({ x: 900, y: 200, w: 300, h: 200, vw, vh });
+  assert.deepEqual(placePreview({ x: 900, y: 200, w: 300, h: 200, vw, vh, avoid }), far);
+  // no room anywhere (a player as big as the window): placed as before
+  const huge = { left: 0, top: 20, right: 1280, bottom: 800 };
+  assert.deepEqual(placePreview({ x: 640, y: 400, w: 300, h: 200, vw, vh, avoid: huge }), placePreview({ x: 640, y: 400, w: 300, h: 200, vw, vh }));
+});

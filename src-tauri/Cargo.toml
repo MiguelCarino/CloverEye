@@ -21,6 +21,9 @@ clovereye-fetch = { path = "../crates/fetch" }
 clovereye-ffcheck = { path = "../crates/ffcheck" }
 tokio = { version = "1", features = ["sync", "time"] }
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# the embed player's own view (embed.rs): the library Tauri draws its
+# windows with, at the version Tauri uses (Cargo.lock), no extra features
+wry = { version = "0.57", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # the helper window's crash signal (web-process-terminated); same crate Tauri uses
@@ -29,6 +32,17 @@ webkit2gtk = { version = "2.0", features = ["v2_20"] }
 soup3-sys = "0.5"
 # the web view's mouse side buttons (extra.rs side_buttons); same crate wry uses
 gtk = "0.18"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# the embed player's frame guard (embed.rs win::guard_frames): WebView2's
+# FrameNavigationStarting, which wry does not hook; the versions wry uses
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# the embed player's preferences (embed.rs mac::no_popups); the version and
+# a subset of the features wry uses
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-app-kit", "block2", "WKWebView", "WKWebViewConfiguration", "WKPreferences"] }
 
 [profile.release]
 codegen-units = 1

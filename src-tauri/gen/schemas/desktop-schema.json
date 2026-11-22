@@ -411,6 +411,30 @@
           "markdownDescription": "Enables the download_file command without any pre-configured scope."
         },
         {
+          "description": "Enables the embed_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-embed-close",
+          "markdownDescription": "Enables the embed_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the embed_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-embed-open",
+          "markdownDescription": "Enables the embed_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the embed_place command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-embed-place",
+          "markdownDescription": "Enables the embed_place command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the embed_show command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-embed-show",
+          "markdownDescription": "Enables the embed_show command without any pre-configured scope."
+        },
+        {
           "description": "Enables the fetch_boards command without any pre-configured scope.",
           "type": "string",
           "const": "allow-fetch-boards",
@@ -643,6 +667,30 @@
           "type": "string",
           "const": "deny-download-file",
           "markdownDescription": "Denies the download_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the embed_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-embed-close",
+          "markdownDescription": "Denies the embed_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the embed_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-embed-open",
+          "markdownDescription": "Denies the embed_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the embed_place command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-embed-place",
+          "markdownDescription": "Denies the embed_place command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the embed_show command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-embed-show",
+          "markdownDescription": "Denies the embed_show command without any pre-configured scope."
         },
         {
           "description": "Denies the fetch_boards command without any pre-configured scope.",

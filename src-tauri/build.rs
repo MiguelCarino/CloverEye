@@ -43,6 +43,10 @@ fn main() {
             "ai_stop",
             "ai_loaded",
             "ai_unload",
+            "embed_open",
+            "embed_place",
+            "embed_show",
+            "embed_close",
         ])),
     )
     .expect("failed to run tauri-build");
