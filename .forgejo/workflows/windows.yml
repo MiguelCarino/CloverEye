@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# CloverEye for Windows, cross-built on Forgejo's Linux (docker) runner by
+# packaging/build-windows.sh: NSIS setup .exe for x64 and ARM64. No MSI and
+# no tests on Windows; the GitHub workflow (.github/workflows/windows.yml)
+# on a Windows runner does those.
+# Runs by hand (Actions → windows → Run workflow) and when main gets a change
+# to the Rust code or to this build. The installers are the run's artifact.
+name: windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packaging/build-windows.sh'
+      - '.forgejo/workflows/windows.yml'
+
+jobs:
+  build:
+    runs-on: docker
+    # Debian 13: its NSIS (3.09+) has the Win\RestartManager.nsh Tauri's
+    # installer script needs; Node for the checkout and upload steps.
+    container:
+      image: node:22-trixie
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cross-build the installers (x64, ARM64)
+        run: JOBS=$(nproc) packaging/build-windows.sh out x64 arm64
+
+      - uses: actions/upload-artifact@v3
+        with:
+          name: clovereye-windows
+          path: out/*
+          if-no-files-found: error
