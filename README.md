@@ -74,24 +74,64 @@ src-tauri/        Tauri 2 shell (excluded from the root Cargo workspace)
 tests/            node tests for ui/
 ```
 
-## Build dependencies (Linux, Fedora 44 and 45)
+## Dependencies per platform
 
-The Rust crates and the UI need only Rust and Node. The desktop shell also
-needs the WebKitGTK and GTK 3 development files. Install them yourself; the
-project never runs a package manager:
+The Rust crates and the UI need only Rust and Node. The desktop shell (Tauri 2) also
+needs the system web view's development files on Linux, and the Tauri CLI
+(`cargo install tauri-cli --version '^2' --locked`) only for bundling. Toolchain
+used: Rust 1.99 (Fedora's; the workspace's floor is 1.77), Node 22. TLS uses
+rustls, so `openssl-devel` is not needed. The project never runs a package manager
+on your machine; the Linux and Windows package scripts run in containers (podman)
+and install what they need there.
+
+| | Build | Run |
+|---|---|---|
+| **Linux** | Rust, a C compiler, pkg-config, WebKitGTK 4.1, GTK 3, libsoup 3, librsvg; `rpm-build` for the host's own RPM; podman for the other RPMs, the `.deb` and the AppImage (Ubuntu 22.04 containers). Built by hand, not in CI | the RPM and `.deb` pull in WebKitGTK; the AppImage carries its own and needs glibc 2.35+. ffmpeg only for Clip |
+| **macOS** | Apple's command line tools, Rust from rustup (Homebrew's `rust` has no Intel standard library), the Tauri CLI. One Apple silicon Mac builds both dmgs (Forgejo's Mac runner) | macOS 10.13+, nothing else (the system WebKit). ffmpeg only for Clip |
+| **Windows** | the NSIS installers (x64, ARM64) are cross-built on Linux with cargo-xwin (`packaging/build-windows.sh`: Debian 13 / Ubuntu 24.04+, or podman anywhere else); the x64 MSI is built natively on GitHub's `windows-latest` (WiX runs only on Windows) | WebView2, which both installers add if it is missing. ffmpeg only for Clip |
+
+Tests: Rust and Node 22 (see [Tests](#tests)); the browser preview needs Python 3.
+Clip's setup step checks ffmpeg and shows the command for this OS.
+
+Fedora 44 and 45 (on an Atomic desktop, inside a toolbox). Package names checked with
+`dnf repoquery --whatprovides 'pkgconfig(webkit2gtk-4.1)'` (and the same for
+`gtk+-3.0`, `libsoup-3.0`, `librsvg-2.0`); `javascriptcoregtk4.1-devel` comes in as a
+dependency of `webkit2gtk4.1-devel`:
 
 ```sh
-sudo dnf install webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel
+sudo dnf install cargo rust gcc nodejs webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel \
+  rpm-build podman ffmpeg-free
+cargo install tauri-cli --version '^2' --locked
 ```
 
-Package names checked against Fedora 44 and Fedora 45 with
-`dnf repoquery --whatprovides 'pkgconfig(webkit2gtk-4.1)'` (and the same for
-`gtk+-3.0`, `libsoup-3.0`, `librsvg-2.0`). `javascriptcoregtk4.1-devel`
-comes in as a dependency of `webkit2gtk4.1-devel`. TLS uses rustls, so
-`openssl-devel` is not needed.
+Debian 12+ / Ubuntu 22.04+ (Node 22 from nodejs.org if the distribution's is older):
 
-Toolchain used: Rust 1.99 (Fedora's), Node 22, and the Tauri CLI only for
-bundling (`cargo install tauri-cli --version '^2'`), which C0 does not need.
+```sh
+sudo apt install build-essential pkg-config curl nodejs libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libsoup-3.0-dev librsvg2-dev podman ffmpeg
+curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+cargo install tauri-cli --version '^2' --locked
+```
+
+On a Mac, with Homebrew only:
+
+```sh
+xcode-select --install                               # Apple's compiler and linker
+brew install rustup node ffmpeg
+export PATH="$(brew --prefix rustup)/bin:$PATH"     # Homebrew's rustup is keg-only
+rustup default stable
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo install tauri-cli --version '^2' --locked
+```
+
+On Windows, to build the MSI there (the NSIS installers come from Linux):
+
+```powershell
+winget install --id Rustlang.Rustup -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install --id Gyan.FFmpeg -e                   # only for Clip
+cargo install tauri-cli --version '^2' --locked
+```
 
 ## Tests
 
@@ -212,7 +252,8 @@ and each GitHub release carries a `SHA256SUMS` covering all of them.
 | Fedora (other release or arch) | Linux or a Mac with podman | `packaging/build-in-container.sh <N>` | `clovereye-<v>-1.fc<N>.<arch>.rpm` (x86_64, aarch64) |
 | Ubuntu 22.04+ / Debian 12+ | Linux or a Mac with podman | `packaging/build-deb.sh` | `clovereye_<v>_<arch>.deb` (amd64, arm64) |
 | Other Linux | Linux or a Mac with podman | `packaging/build-appimage.sh` | `CloverEye-<v>-x86_64.AppImage` + `CloverEye-<v>-appimage-sources.tar` |
-| Windows | GitHub Actions (`windows.yml`) | push a `v*` tag, or run it by hand | `CloverEye-<v>-x64-setup.exe`, `CloverEye-<v>-x64.msi` |
+| Windows (NSIS) | Linux, cross-built (Forgejo's `release.yml`) | `packaging/build-windows.sh` | `CloverEye-<v>-x64-setup.exe`, `CloverEye-<v>-arm64-setup.exe` |
+| Windows (MSI) | GitHub Actions (`windows.yml`), natively | push a `v*` tag, or run it by hand | `CloverEye-<v>-x64.msi` |
 | macOS (Apple silicon) | a Mac | `cargo tauri build --bundles app,dmg` | `CloverEye-<v>-aarch64.dmg` |
 | macOS (Intel) | an Apple silicon Mac, with the official Rust toolchain | `cargo tauri build --target x86_64-apple-darwin --bundles app,dmg` | `CloverEye-<v>-x86_64.dmg` |
 
@@ -236,7 +277,7 @@ tests (see [Tests](#tests)) before building.
 ### 2. Linux
 
 Needs podman for everything except the host's own RPM, which needs the
-[build dependencies](#build-dependencies-linux-fedora-44-and-45) and
+[build dependencies](#dependencies-per-platform) and
 `rpm-build`.
 
 ```sh
@@ -273,17 +314,20 @@ every AppImage; `--no-sources` is for quick local rebuilds only.
 
 ### 3. Windows
 
-Built on a GitHub Windows runner by `.github/workflows/windows.yml`, which
-runs the Rust tests and makes an NSIS installer and an MSI (both install
-WebView2 if it is missing). It runs when a `v*` tag is pushed, or by hand
-from Actions → Windows → Run workflow. The installers are the run's
-artifact, `clovereye-windows`, already named for the release:
+The NSIS installers, x64 and ARM64, are cross-built on Linux by
+`packaging/build-windows.sh` (cargo-xwin, clang-cl and lld-link against
+Microsoft's CRT and Windows SDK, which it downloads). A `v*` tag pushed to
+Forgejo builds them on the Beelink and attaches them to the release
+(`.forgejo/workflows/release.yml`); by hand:
 
 ```sh
-git tag v<v> && git push origin v<v>
-gh run list --workflow Windows -L 1                        # wait for it to finish
-gh run download <run-id> -n clovereye-windows -D out/
+packaging/build-windows.sh out x64 arm64
 ```
+
+The x64 MSI is built natively on a GitHub Windows runner by
+`.github/workflows/windows.yml` (WiX runs only on Windows), which also runs
+the Rust tests there and adds the MSI to the GitHub release when the tag is
+published. Both installers add WebView2 if it is missing.
 
 To build on a Windows machine instead: install Rust (MSVC toolchain) and the
 Tauri CLI (`cargo install tauri-cli --version '^2' --locked`), then
