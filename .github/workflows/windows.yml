@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# CloverEye for Windows: the Tauri app built on a Windows runner, as an NSIS
-# installer (.exe) and an MSI for x64, and an NSIS installer for ARM64
-# (cross-compiled on the same x64 runner). They install WebView2 if the
-# machine lacks it.
-# Run by hand (Actions → Windows → Run workflow) or by a v* tag; the
-# installers are the run's artifact, attached to the release by hand.
+# CloverEye for Windows on a Windows runner: the x64 MSI, and the Rust tests
+# on Windows. Since 2026-11-25 the NSIS installers (x64 and ARM64) are
+# cross-built on Forgejo (.forgejo/workflows/release.yml) when a v* tag is
+# pushed there, and arrive on GitHub with that release when the tag is
+# published from Forgejo. The MSI is left here because WiX runs only on
+# Windows. On that tag this adds the MSI to the same release (made first by
+# whichever gets there first: this job or Forgejo's publish); run by hand, the
+# MSI is the run's artifact only. It installs WebView2 if the machine lacks it.
 
 name: Windows
 
@@ -17,25 +19,23 @@ on:
 permissions:
   contents: read
 
+# Never cancel-in-progress on a release workflow: two tag pushes in quick
+# succession would otherwise race two uploads against the same tag.
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build the Windows installers (${{ matrix.arch }})
+    name: Build the MSI (x64) and run the tests
     runs-on: windows-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          - arch: arm64
-            target: aarch64-pc-windows-msvc
-            bundles: nsis
+    # Only the last step uses it, and only on a tag; the checkout keeps no
+    # credentials, so the build never sees the token.
+    permissions:
+      contents: write
+    env:
+      TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +45,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add ${{ matrix.target }}
+          rustup target add ${{ env.TARGET }}
           rustc --version
 
       - name: Cache cargo
@@ -56,37 +56,57 @@ jobs:
             ~/.cargo/git
             ~/.cargo/bin
             src-tauri/target
-          key: windows-cargo-${{ matrix.arch }}-${{ hashFiles('src-tauri/Cargo.lock', 'Cargo.lock') }}
+          key: windows-cargo-x64-${{ hashFiles('src-tauri/Cargo.lock', 'Cargo.lock') }}
 
       - name: Tauri CLI
         shell: bash
         run: command -v cargo-tauri || cargo install tauri-cli --version '^2' --locked
 
-      # the tests run on the x64 build only: an ARM64 build cannot run here
       - name: Unit tests (fetch crate, app)
-        if: matrix.arch == 'x64'
         shell: bash
         run: cargo test --release --manifest-path src-tauri/Cargo.toml
 
-      - name: Build the installers
+      - name: Build the MSI
         shell: bash
         working-directory: src-tauri
-        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        run: cargo tauri build --target ${{ env.TARGET }} --bundles msi
 
-      - name: Name them for the release
+      - name: Name it for the release
         shell: bash
         run: |
           v=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
           mkdir -p out
-          b=target/${{ matrix.target }}/release/bundle
+          b=target/$TARGET/release/bundle
           [ -d "$b" ] || b=src-tauri/$b
-          cp "$b"/nsis/*.exe "out/CloverEye-$v-${{ matrix.arch }}-setup.exe"
-          if [ "${{ matrix.arch }}" = x64 ]; then cp "$b"/msi/*.msi "out/CloverEye-$v-x64.msi"; fi
+          cp "$b"/msi/*.msi "out/CloverEye-$v-x64.msi"
           ls -l out
           sha256sum out/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: clovereye-windows-${{ matrix.arch }}
+          name: clovereye-windows-msi
           path: out/*
           if-no-files-found: error
+
+      # Idempotent, so a re-run replaces the MSI instead of failing.
+      - name: Add the MSI to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A hyphen in the tag (v0.1.6-rc1) means pre-release.
+          case "$GITHUB_REF_NAME" in
+            *-*) flag="--prerelease" ;;
+            *)   flag="--latest" ;;
+          esac
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/*.msi --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/*.msi \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" \
+              --notes "" \
+              $flag
+          fi

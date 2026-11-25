@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Forgejo CI (new, 2026-11-25; on GitHub only the Windows build ran the Rust tests, on a tag): on the
+# Beelink's runner, for every branch pushed to Forgejo, so a branch is checked before it is merged. The
+# README's two test commands, nothing else: all of them use recorded fixtures and a fake clock and touch
+# no network. The job image (node:22-bookworm) has Node; Rust comes from rustup in the job.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: UI tests
+    runs-on: docker
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # No dependencies, no build step (package.json).
+      - name: node --test
+        run: node --test tests/*.test.mjs
+
+  rust:
+    name: Rust tests
+    runs-on: docker
+    timeout-minutes: 60
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # The README's limit: the Beelink is shared.
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+
+      # The desktop shell links WebKitGTK 4.1, GTK 3 and libsoup 3 (Debian's names for the README's
+      # Fedora packages); the crates under crates/ need none of them.
+      - name: WebKitGTK development files and Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev >/dev/null
+          curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustc" --version
+
+      # The root workspace: crates/fetch (fetch limits, models) and crates/ffcheck (ffmpeg parsing).
+      - name: cargo test (crates)
+        run: cargo test --locked
+
+      # The shell, which the root workspace excludes; GitHub's Windows build ran these too (and still does).
+      - name: cargo test (desktop shell)
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml

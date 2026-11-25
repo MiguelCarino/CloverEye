@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Builds CloverEye's release files on Carino's own machines when a v* tag is pushed to Forgejo, and attaches
+# them to the Forgejo release of that tag (ci/release-upload). Nothing goes to GitHub from here: check
+# the Forgejo release, then press publish with the tag (.forgejo/workflows/publish.yml). The x64 MSI is the
+# one file still built on GitHub (.github/workflows/windows.yml, which also runs the tests on Windows), from
+# that published tag; it adds itself to the same GitHub release.
+#
+#   windows: the Beelink's runner (docker), packaging/build-windows.sh as in windows.yml: the NSIS
+#            installers for x64 and ARM64, cross-built with cargo-xwin. No MSI: WiX runs only on Windows.
+#   macos:   the Mac's runner (git/mac-runner in carino/beelink), the README's "4. macOS": the Apple
+#            silicon dmg and, cross-built on the same Mac, the Intel one. While the Mac sleeps this job
+#            waits for it; the Windows files are attached already.
+#
+# Not built here: the Linux packages (RPMs, .deb, AppImage and its sources tar). Their scripts run
+# themselves in podman containers (packaging/build-*.sh), which the Beelink's unprivileged job containers
+# cannot start; build them by hand as the README says and attach them to this release before publishing.
+# Nor the release's SHA256SUMS over every file, which needs all of them.
+#
+# The tag must be the version in src-tauri/Cargo.toml (v0.1.6, or v0.1.6-rc1 for a pre-release of it):
+# the scripts name the files from Cargo.toml. Run workflow rebuilds an existing tag's release, from that tag.
+# Unsigned, as before (the Mac app is signed ad hoc by Tauri).
+#
+# .forgejo/workflows/windows.yml stays as it is: the Windows cross-build checked on every change to main's
+# Rust code, its installers kept as that run's artifact, not a release.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to rebuild into its release (v0.1.6)'
+        required: true
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: docker
+    # Debian 13: its NSIS (3.09+) has the Win\RestartManager.nsh Tauri's
+    # installer script needs; Node for the checkout.
+    container:
+      image: node:22-trixie
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: The tag is Cargo.toml's version
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          case "$TAG" in
+            "v$v"|"v$v"-*) echo "building $v for $TAG" ;;
+            *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-build the installers (x64, ARM64)
+        run: JOBS=$(nproc) packaging/build-windows.sh out x64 arm64
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          tag: ${{ steps.version.outputs.tag }}
+          files: |
+            out/*-setup.exe
+
+  # Rust from rustup, not Homebrew: Homebrew's has no standard library for x86_64-apple-darwin (README).
+  # rustup and the Tauri CLI live in ~/Library/Caches/carino-ci, made on the first run and reused; nothing
+  # else on the Mac is touched.
+  macos:
+    runs-on: macos
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: The tag is Cargo.toml's version
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          case "$TAG" in
+            "v$v"|"v$v"-*) echo "building $v for $TAG" ;;
+            *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Rust and the Tauri CLI (in ~/Library/Caches/carino-ci)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$HOME/Library/Caches/carino-ci"
+          export CARGO_HOME="$tools/cargo" RUSTUP_HOME="$tools/rustup"
+          if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain stable
+          fi
+          export PATH="$CARGO_HOME/bin:$PATH"
+          rustup -q toolchain install stable --profile minimal
+          rustup -q target add --toolchain stable aarch64-apple-darwin x86_64-apple-darwin
+          export RUSTUP_TOOLCHAIN=stable
+          command -v cargo-tauri >/dev/null || cargo install -q tauri-cli --version '^2' --locked
+          { echo "CARGO_HOME=$CARGO_HOME"; echo "RUSTUP_HOME=$RUSTUP_HOME"; echo "RUSTUP_TOOLCHAIN=stable"; } >> "$GITHUB_ENV"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          rustc --version; cargo tauri --version
+
+      # Named as the README's table: CloverEye-<v>-aarch64.dmg, CloverEye-<v>-x86_64.dmg.
+      # CI=true: Tauri's dmg script then skips its Finder window layout, which needs a logged-in Finder.
+      - name: Build both dmgs
+        shell: bash
+        env:
+          V: ${{ steps.version.outputs.version }}
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            echo "=== $t"
+            (cd src-tauri && cargo tauri build --target "$t" --bundles app,dmg -- --locked)
+            b=target/$t/release/bundle
+            [ -d "$b" ] || b=src-tauri/$b
+            cp "$b"/dmg/*.dmg "out/CloverEye-$V-${t%%-*}.dmg"
+            got=$(lipo -archs "$b/macos/CloverEye.app/Contents/MacOS/clovereye")
+            want=${t%%-*}; [ "$want" = aarch64 ] && want=arm64
+            [ "$got" = "$want" ] || { echo "::error::the $t app is '$got', not $want"; exit 1; }
+            echo "ok  $want"
+          done
+          ls -l out
+          shasum -a 256 out/*.dmg
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          tag: ${{ steps.version.outputs.tag }}
+          files: |
+            out/*.dmg
