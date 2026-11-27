@@ -6,6 +6,19 @@
 # one file still built on GitHub (.github/workflows/windows.yml, which also runs the tests on Windows), from
 # that published tag; it adds itself to the same GitHub release.
 #
+# The same jobs make the testing builds of main: every night when main has commits since the last one, and
+# whenever Run workflow is started without a tag (git/ci run CloverEye release.yml). Each is a Forgejo
+# pre-release, testing-<date>.<run>, version 0.1.5+testing.20261127.12 (the newest tag's version, then
+# +testing.<UTC date>.<run>: semver build metadata); the newest five are kept. The plan job decides which
+# (ci/release-upload, mode plan) and makes the release; the others check out its tag and stamp its version
+# into their own checkout (packaging/set-version.py: Cargo.toml, Cargo.lock, tauri.conf.json), never
+# committed. Testing builds have only this workflow's files: no MSI (GitHub builds it from published v* tags
+# only; testing tags never go to GitHub, publish.yml takes only v* tags) and no Linux packages (below).
+# Every job also attaches SHA256SUMS-<job>.sig: its files' hashes, the version and the channel (testing,
+# release or prerelease), signed with Carino's build key (the org secret CARINO_BUILD_KEY).
+#
+#   plan:    the Beelink (docker, python): a tag, a testing build, or nothing (no new commits since last
+#            night). Makes the release.
 #   windows: the Beelink's runner (docker), packaging/build-windows.sh as in windows.yml: the NSIS
 #            installers for x64 and ARM64, cross-built with cargo-xwin. No MSI: WiX runs only on Windows.
 #   macos:   the Mac's runner (git/mac-runner in carino/beelink), the README's "4. macOS": the Apple
@@ -18,8 +31,13 @@
 # Nor the release's SHA256SUMS over every file, which needs all of them.
 #
 # The tag must be the version in src-tauri/Cargo.toml (v0.1.6, or v0.1.6-rc1 for a pre-release of it):
-# the scripts name the files from Cargo.toml. Run workflow rebuilds an existing tag's release, from that tag.
-# Unsigned, as before (the Mac app is signed ad hoc by Tauri).
+# the scripts name the files from Cargo.toml. Run workflow rebuilds an existing tag's release, from that tag,
+# or with no tag makes a testing build of main. Unsigned, as before (the Mac app is signed ad hoc by Tauri).
+#
+# A testing version in the packages: the file names carry it (CloverEye-0.1.5+testing.20261127.12-x64-setup.exe),
+# and so do the Mac app's Info.plist and the NSIS installer's ProductVersion. Windows' numeric VIProductVersion
+# becomes 0.1.5.0 (Tauri replaces build metadata that isn't a number with 0, with a warning), and the
+# installer compares versions as semver, which ignores build metadata: over 0.1.5 it offers to reinstall.
 #
 # .forgejo/workflows/windows.yml stays as it is: the Windows cross-build checked on every change to main's
 # Rust code, its installers kept as that run's artifact, not a release.
@@ -28,18 +46,45 @@ name: release
 on:
   push:
     tags: ['v*']
+  schedule:
+    - cron: '0 9 * * *'   # 09:00 UTC; a testing build only when main has new commits
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to rebuild into its release (v0.1.6)'
-        required: true
+        description: 'Existing tag to rebuild into its release (v0.1.6); empty: a testing build of main'
+        required: false
+        default: ''
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: docker
+    timeout-minutes: 5
+    container:
+      image: python:3.12-slim-bookworm
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+    steps:
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        id: plan
+        with:
+          mode: plan
+          tag: ${{ github.event.inputs.tag }}
+          name: CloverEye
+
   windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: docker
     # Debian 13: its NSIS (3.09+) has the Win\RestartManager.nsh Tauri's
     # installer script needs; Node for the checkout.
@@ -49,28 +94,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.plan.outputs.tag }}
 
-      - name: The tag is Cargo.toml's version
+      # A testing build stamps its version into this checkout (never committed); a tag must be Cargo.toml's.
+      - name: The version
         id: version
         shell: bash
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          [ "$CHANNEL" != testing ] || python3 packaging/set-version.py "$VERSION"
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          case "$TAG" in
-            "v$v"|"v$v"-*) echo "building $v for $TAG" ;;
+          case "$VERSION" in
+            "$v"|"$v"-*) echo "building $v for $TAG" ;;
             *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
           esac
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Cross-build the installers (x64, ARM64)
         run: JOBS=$(nproc) packaging/build-windows.sh out x64 arm64
 
       - uses: https://git.carino.systems/ci/release-upload@v1
         with:
-          tag: ${{ steps.version.outputs.tag }}
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
           files: |
             out/*-setup.exe
 
@@ -78,27 +125,32 @@ jobs:
   # rustup and the Tauri CLI live in ~/Library/Caches/carino-ci, made on the first run and reused; nothing
   # else on the Mac is touched.
   macos:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: macos
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.plan.outputs.tag }}
 
-      - name: The tag is Cargo.toml's version
+      # A testing build stamps its version into this checkout (never committed); a tag must be Cargo.toml's.
+      - name: The version
         id: version
         shell: bash
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          [ "$CHANNEL" != testing ] || python3 packaging/set-version.py "$VERSION"
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          case "$TAG" in
-            "v$v"|"v$v"-*) echo "building $v for $TAG" ;;
+          case "$VERSION" in
+            "$v"|"$v"-*) echo "building $v for $TAG" ;;
             *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
           esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Rust and the Tauri CLI (in ~/Library/Caches/carino-ci)
         shell: bash
@@ -144,6 +196,9 @@ jobs:
 
       - uses: https://git.carino.systems/ci/release-upload@v1
         with:
-          tag: ${{ steps.version.outputs.tag }}
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
           files: |
             out/*.dmg
