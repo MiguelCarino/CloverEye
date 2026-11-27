@@ -242,6 +242,8 @@ To build them yourself, see [Building releases](#building-releases).
 
 ## Building releases
 
+Build instructions: [BUILDING.md](BUILDING.md).
+
 Every platform builds the same thing: the Tauri shell in `src-tauri/` with the
 UI in `ui/` embedded (no dev server). Release files follow one naming scheme,
 and each GitHub release carries a `SHA256SUMS` covering all of them.
