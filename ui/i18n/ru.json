@@ -1204,5 +1204,8 @@
  "{0} of {1} lines": "{0} из {1} строк",
  "1 line, {0} characters": "1 строка, символов: {0}",
  "{0} lines, {1} characters": "Строк: {0}, символов: {1}",
- "No lines match the filters.": "Нет строк, подходящих под фильтры."
+ "No lines match the filters.": "Нет строк, подходящих под фильтры.",
+ "All favourites": "Всё избранное",
+ "Search these catalogs": "Поиск по этим каталогам",
+ "Showing the first {0} of {1} threads: search to find the others.": "Показаны первые {0} из {1} тредов: остальные найдёт поиск."
 }

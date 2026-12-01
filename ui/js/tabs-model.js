@@ -19,7 +19,7 @@ export const HASH_MAX = 8000;
 
 const BOARD = /^[a-z0-9]{1,10}$/;
 const TAG_ID = /^[a-z0-9-]{1,40}$/;
-const PLAIN = new Set(['boards', 'saved', 'stats', 'library', 'ask']);
+const PLAIN = new Set(['boards', 'favourites', 'saved', 'stats', 'library', 'ask']);
 
 /** A view as a window's address may carry it, with only its known fields;
  *  null for anything else (Settings never travels). */
@@ -160,6 +160,7 @@ export function kindLabel(kind) {
     {
       settings: 'Settings',
       boards: 'All boards',
+      favourites: 'All favourites',
       saved: 'Saved threads',
       library: 'Library',
       stats: 'Stats',

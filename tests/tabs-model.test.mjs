@@ -202,3 +202,8 @@ test('kindLabel names the other views', () => {
   assert.equal(T.kindLabel('boards'), 'All boards');
   assert.equal(T.kindLabel('nope'), '');
 });
+
+test('the merged board travels in a window address and has a tab name', () => {
+  assert.deepEqual(T.cleanView({ kind: 'favourites', board: 'g' }), { kind: 'favourites' });
+  assert.equal(T.kindLabel('favourites'), 'All favourites');
+});

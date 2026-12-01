@@ -44,7 +44,9 @@ Files, so Clip code moves between them freely (§11, D2).
 ## 3. Features
 
 ### 3.1 Read (C1)
-- **Boards**: list from `boards.json`, favourites pinned. **NSFW boards
+- **Boards**: list from `boards.json`, favourites pinned, and **All
+  favourites**: every favourite's catalog merged into one (owner request,
+  1 December 2026). **NSFW boards
   (`ws_board: 0`) are off by default** and appear only after the user opts
   in once in Settings (D6). Links into an NSFW board while it's off show a
   one-line notice with the switch, not the content.

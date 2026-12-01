@@ -10,7 +10,7 @@ import { h, clear, icon, toast, restoreScroll, cloverBusy } from './dom.js';
 import * as CM from './columns-model.js';
 import { scrollerOf, axisOfBox, scrollPos, setScroll, isRestoreAnyAxis, isColumnsBox, revealPost, firstPart, fitColumns } from './columns.js';
 import { renderSettings, showSection } from './settings-view.js';
-import { catalogView, threadView, updateThreadView, statusLine, statsLine, markRefresh } from './browse.js';
+import { catalogView, mergedLine, threadView, updateThreadView, statusLine, statsLine, markRefresh } from './browse.js';
 import * as R from './redraw-model.js';
 import { createComposer } from './compose.js';
 import { galleryItems } from './gallery-model.js';
@@ -340,6 +340,15 @@ export function openShell({
   // look in every active board. Kept in settings.tags.
   const tagBoards = (t) => (t.board ? [t.board] : TG.activeBoards(settings.favourites, views().filter((x) => x?.kind === 'board' || x?.kind === 'thread').map((x) => x.board)));
 
+  // The merged board (All favourites, view kind 'favourites'): the
+  // favourites the person may see, each catalog loaded as for its board,
+  // drawn as one (browse-model.js mergeCatalogs).
+  const favBoards = () => M.visibleFavourites(settings, boards);
+  const mergeFavs = B.mergeMemo();
+  const favEntry = () => B.mergedEntry(favBoards(), (b) => st.cats[b], mergeFavs);
+  /** Whether view v is the merged board and shows this board's catalog. */
+  const showsFav = (v, board) => v?.kind === 'favourites' && favBoards().includes(board);
+
   // A catalog's tag labels, worked out once per loaded catalog and kept
   // until the tags change (every tag edit makes a new settings.tags).
   const tagLabels = new WeakMap(); // catalog threads → { all, board, labels, shown }
@@ -459,6 +468,53 @@ export function openShell({
     });
   }
 
+  /** The merged board's catalog: every visible favourite's threads as one
+   *  grid (browse.js catalogView with `boards`). Marks and tag labels are
+   *  each board's own, keyed board/No. */
+  function favouritesBody(pane, i, prefix) {
+    const list = favBoards();
+    // a favourite added since the view opened: its catalog, once
+    for (const b of list) if (!st.cats[b]) queueMicrotask(() => loadCatalog(b));
+    const marks = new Map();
+    const labels = new Map();
+    for (const b of list) {
+      const threads = st.cats[b]?.threads;
+      if (!threads) continue;
+      for (const [no, m] of postMarks(b, threads).marks) marks.set(`${b}/${no}`, m);
+      const tags = TG.tagsFor(settings.tags || [], b);
+      if (tags.length) for (const [no, l] of catalogLabels(b, threads, tags).shown) labels.set(`${b}/${no}`, l);
+    }
+    return catalogView({
+      board: null,
+      boards: list,
+      entry: favEntry(),
+      view: pane.catView,
+      bridge,
+      keyPrefix: prefix,
+      canSplit: true,
+      onOpen: (no, where, board) => {
+        const to = { kind: 'thread', board, no };
+        if (where === 'split') openBeside(to, i);
+        else if (where === 'tab' || where === 'tab-front') openTab(to, i, { background: where === 'tab' });
+        else goto(to, i);
+      },
+      onRefresh: () => {
+        log.info('tabs', 'refresh', { view: 'favourites', boards: list.length, pane: i, via: 'button' });
+        return Promise.all(list.map((b) => loadCatalog(b, true)));
+      },
+      onView: (patch) => {
+        Object.assign(pane.catView, patch);
+        renderPaneOf(pane);
+      },
+      marks,
+      labels,
+      hiderOf: (no, b) => (st.cats[b]?.threads ? hiderOf(b, st.cats[b].threads, no) : null),
+      onRemoveHider: (src, opener) => removeHider(src, opener),
+      onHide: (no, b) => toggleHiddenPost(b, no, 'thread'),
+      display: settings.display,
+    });
+  }
+
   /** The sidebar's edge: drag it to make the sidebar wider or narrower;
    *  ←/→ on it too; a double-click puts the width back. */
   function railGrip() {
@@ -564,7 +620,7 @@ export function openShell({
     // a catalog the sampler fetched freshens one already loaded this session
     onCatalog: (board, res, at) => {
       const prev = st.cats[board];
-      if (!prev || prev.status === 'loading' || isShown({ kind: 'board', board })) return;
+      if (!prev || prev.status === 'loading' || isShown({ kind: 'board', board }) || views().some((v) => showsFav(v, board))) return;
       const threads = B.catalogThreads(res?.data);
       // the same threads keep the list the marks were worked out for
       st.cats[board] = { status: 'ok', threads: prev.threads && R.samePosts(prev.threads, threads) ? prev.threads : threads, at, freshness: res?.freshness, error: null };
@@ -708,8 +764,8 @@ export function openShell({
     st.cats[board] = { ...prev, status: 'loading' };
     // what is on screen stays: only the status line and Refresh change
     // (after an error, the error box gives way to the loading line)
-    if (isShown({ kind: 'board', board })) {
-      if (prev?.status === 'error') renderPanes((v) => v.kind === 'board' && v.board === board);
+    if (isShown({ kind: 'board', board }) || views().some((v) => showsFav(v, board))) {
+      if (prev?.status === 'error') renderPanes((v) => (v.kind === 'board' && v.board === board) || showsFav(v, board));
       else patchCatalog(board);
     }
     let quiet = false;
@@ -741,7 +797,7 @@ export function openShell({
     scheduleStats();
     // the board's catalog panes; its threads (their page in the toolbar)
     if (quiet) patchCatalog(board);
-    else invalidate({ panes: panesWhere((v) => v.kind === 'board' && v.board === board) });
+    else invalidate({ panes: panesWhere((v) => (v.kind === 'board' && v.board === board) || showsFav(v, board)) });
     patchThreadStats(board);
     // a tag's page gathers several catalogs: redrawn when this one changed,
     // or when it was drawn waiting for it ("Still loading")
@@ -764,7 +820,7 @@ export function openShell({
     const wait = entry?.status === 'error' ? waitingMs(entry.error) : 0;
     if (!wait) return;
     const wanted = () =>
-      panesWhere((v) => (v.kind === 'board' && v.board === board) || (v.kind === 'tag' && Boolean(tagOf(v.id)) && tagBoards(tagOf(v.id)).includes(board))).length > 0;
+      panesWhere((v) => (v.kind === 'board' && v.board === board) || showsFav(v, board) || (v.kind === 'tag' && Boolean(tagOf(v.id)) && tagBoards(tagOf(v.id)).includes(board))).length > 0;
     st.catRetry.set(
       board,
       setTimeout(() => {
@@ -802,16 +858,25 @@ export function openShell({
     });
   }
 
-  /** The catalog panes of a board after a fetch that changed nothing else:
-   *  the status line and the Refresh button, in place. */
+  /** The catalog panes of a board after a fetch that changed nothing else
+   *  (and the merged board's, when it is one of its boards): the status
+   *  lines and the Refresh button, in place. */
   function patchCatalog(board) {
     noteDraw('patch');
-    const entry = st.cats[board];
     st.panes.forEach((p, i) => {
-      if (p.view?.kind !== 'board' || p.view.board !== board) return;
+      const merged = showsFav(p.view, board);
+      if (!merged && (p.view?.kind !== 'board' || p.view.board !== board)) return;
       const node = root.querySelector(`.workspace__grid [data-pane="${i}"]`);
       if (!node) return;
+      const entry = merged ? favEntry() : st.cats[board];
       patchStatus(node, entry, 'catalog');
+      if (merged) {
+        const old = node.querySelector('[data-merged-status]');
+        const next = mergedLine(entry);
+        if (old && next) old.replaceWith(next);
+        else if (old) old.remove();
+        else if (next) (node.querySelector('[data-status]') || node.querySelector('.browse > .browse__tools'))?.after(next);
+      }
       const btn = node.querySelector(`[data-key="${CSS.escape(`${prefixOf(i)}catalog-refresh`)}"]`);
       markRefresh(btn, { loading: entry?.status === 'loading' });
     });
@@ -1189,6 +1254,7 @@ export function openShell({
   function enter(v) {
     if (!v) return;
     if (v.kind === 'board') loadCatalog(v.board);
+    else if (v.kind === 'favourites') for (const b of favBoards()) loadCatalog(b);
     else if (v.kind === 'thread') {
       library.load(); // for the "in the library" marks
       const entry = st.threads[tkey(v.board, v.no)];
@@ -1482,7 +1548,7 @@ export function openShell({
    *  where a window starts). */
   function newTabHere(i = st.focus) {
     const v = st.panes[i]?.view;
-    const view = v?.kind === 'board' || v?.kind === 'thread' ? { kind: 'board', board: v.board } : M.firstDestination(settings, boards);
+    const view = v?.kind === 'board' || v?.kind === 'thread' ? { kind: 'board', board: v.board } : v?.kind === 'favourites' ? { kind: 'favourites' } : M.firstDestination(settings, boards);
     openTab(view, i, { background: false });
   }
 
@@ -1872,7 +1938,7 @@ export function openShell({
    *  clover of its Update or Refresh button spinning until it is done. */
   function manualRefresh(i) {
     const v = st.panes[i]?.view;
-    const name = v?.kind === 'thread' ? 'thread-refresh' : v?.kind === 'board' ? 'catalog-refresh' : '';
+    const name = v?.kind === 'thread' ? 'thread-refresh' : v?.kind === 'board' || v?.kind === 'favourites' ? 'catalog-refresh' : '';
     const btn = name ? root.querySelector(`.workspace__grid [data-pane="${i}"] [data-key="${CSS.escape(`${prefixOf(i)}${name}`)}"]`) : null;
     // a thread that is gone is not fetched again: nothing to show
     const gone = v?.kind === 'thread' && st.threads[tkey(v.board, v.no)]?.gone;
@@ -2965,6 +3031,10 @@ export function openShell({
           ...catalogTags(v.board, pane, i),
         }),
       );
+    } else if (v.kind === 'favourites') {
+      title = [icon('star'), h('span', { class: 'centre__title-text', text: 'All favourites' })];
+      windowTitle = 'All favourites';
+      body.append(favouritesBody(pane, i, prefix));
     } else if (v.kind === 'tag') {
       const t = (settings.tags || []).find((x) => x.id === v.id);
       title = [icon(t && !t.board ? 'grid' : 'tag'), h('span', { class: 'centre__title-text', translate: 'no', text: t ? t.name : 'Tag' })];
@@ -3339,6 +3409,7 @@ export function openShell({
   //            watched list with each watched thread's posts (unread, (You)),
   //            st.saved, settings.tags, settings.ai.enabled
   //   board    st.cats[board], pane.catView, the marks, the tag labels
+  //   favourites  the same for every visible favourite (favBoards)
   //   thread   st.threads[key]; st.cats[board] (its page in the toolbar, the
   //            title while it loads); st.revealed, st.idHl, st.lines,
   //            st.pending, st.landed, st.jobs, st.saved (saved or not),
@@ -3366,6 +3437,13 @@ export function openShell({
           ? h(
               'ul',
               { class: 'rail__list' },
+              favs.length > 1
+                ? railItem([icon('star'), h('span', { class: 'rail__label', text: 'All favourites' })], {
+                    current: shown((x) => x.kind === 'favourites'),
+                    key: 'fav-all',
+                    onclick: () => goto({ kind: 'favourites' }),
+                  })
+                : null,
               favs.map((code) =>
                 railItem([tag(code), h('span', { class: 'rail__label', translate: 'no', text: titleOf(code) })], {
                   current: shown((x) => (x.kind === 'board' || x.kind === 'thread') && x.board === code),
@@ -4115,6 +4193,7 @@ export function openShell({
     const v = st.panes[i]?.view;
     // a catalog or thread: the fetch, for the clover (manualRefresh)
     if (v?.kind === 'board') return loadCatalog(v.board, true);
+    if (v?.kind === 'favourites') return Promise.all(favBoards().map((b) => loadCatalog(b, true)));
     if (v?.kind === 'thread') return loadThread(v.board, v.no);
     if (v?.kind === 'boards') loadBoardList();
     else if (v?.kind === 'saved') loadSaved();

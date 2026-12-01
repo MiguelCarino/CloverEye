@@ -1204,5 +1204,8 @@
  "{0} of {1} lines": "{0} de {1} líneas",
  "1 line, {0} characters": "1 línea, {0} caracteres",
  "{0} lines, {1} characters": "{0} líneas, {1} caracteres",
- "No lines match the filters.": "Ninguna línea coincide con los filtros."
+ "No lines match the filters.": "Ninguna línea coincide con los filtros.",
+ "All favourites": "Todos los favoritos",
+ "Search these catalogs": "Buscar en estos catálogos",
+ "Showing the first {0} of {1} threads: search to find the others.": "Se muestran los primeros {0} de {1} hilos: busca para encontrar los demás."
 }

@@ -2109,12 +2109,24 @@ dialog[open] {
 }
 
 .catalog-card__thumb {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   border-radius: var(--radius-md);
   background: var(--bg-sunken);
+}
+
+/* The merged board (All favourites): the card's board on its picture, on
+   an opaque backing so it reads over any image. */
+.catalog-card__board {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background-image: linear-gradient(hsl(var(--hue) 58% 50% / var(--tag-bg-a)), hsl(var(--hue) 58% 50% / var(--tag-bg-a)));
+  background-color: var(--bg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
 }
 
 .catalog-card__thumb img {

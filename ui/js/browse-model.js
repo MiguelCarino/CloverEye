@@ -168,8 +168,75 @@ export function arrangeCatalog(threads, { query = '', sort = 'bump' } = {}) {
     list = list.filter((t) => `${decodeEntities(t.sub || '')}\n${commentText(t.com || '')}`.toLowerCase().includes(q));
   }
   if (sort === 'replies') list.sort((a, b) => (b.replies || 0) - (a.replies || 0));
-  else if (sort === 'new') list.sort((a, b) => (b.no || 0) - (a.no || 0));
+  // by post time first: numbers only compare within one board (the merged
+  // board mixes several)
+  else if (sort === 'new') list.sort((a, b) => (b.time || 0) - (a.time || 0) || (b.no || 0) - (a.no || 0));
   return list;
+}
+
+/** Threads the merged board draws at most (a 30-board merge is thousands
+ *  of cards); the catalog says how many more there are. */
+export const MERGED_MAX = 1000;
+
+/** When a catalog thread last moved (unix seconds): the site's
+ *  last_modified, else its newest reply, else its own post time. */
+export function lastActivity(t) {
+  if (Number.isFinite(t?.last_modified)) return t.last_modified;
+  const last = Array.isArray(t?.last_replies) ? t.last_replies[t.last_replies.length - 1] : null;
+  if (Number.isFinite(last?.time)) return last.time;
+  return Number.isFinite(t?.time) ? t.time : 0;
+}
+
+/**
+ * The "All favourites" board: several boards' catalogs as one list, each
+ * thread copied with its `board`, in bump order across boards (the latest
+ * activity first: each board's own order cannot be interleaved otherwise).
+ * Stickies stay out: every board's notices would fill the top.
+ * @param {Array<[string, object[]]>} lists  [board, catalog threads]
+ */
+export function mergeCatalogs(lists) {
+  const out = [];
+  for (const [board, threads] of lists || []) {
+    if (!Array.isArray(threads)) continue;
+    for (const t of threads) if (t && typeof t === 'object' && !t.sticky && Number.isSafeInteger(t.no)) out.push({ ...t, board });
+  }
+  return out.sort((a, b) => lastActivity(b) - lastActivity(a) || (a.board < b.board ? -1 : a.board > b.board ? 1 : 0) || b.no - a.no);
+}
+
+/** mergeCatalogs, remembering its last answer: the same boards with the
+ *  same catalog lists (by identity) give the same list back, so a redraw
+ *  neither copies thousands of threads again nor looks like new ones. */
+export function mergeMemo() {
+  let last = null;
+  return (lists) => {
+    const same = last && last.lists.length === lists.length && lists.every(([b, t], i) => last.lists[i][0] === b && last.lists[i][1] === t);
+    if (!same) last = { lists: lists.slice(), out: mergeCatalogs(lists) };
+    return last.out;
+  };
+}
+
+/**
+ * The merged board's entry, shaped like one catalog's (st.cats[board]:
+ * { status, threads, at, error }) plus the boards still `waiting` and those
+ * that `failed`. Loading while any board loads; an error only when every
+ * board failed and none has threads; `at` is the oldest copy's time.
+ * @param {string[]} boards
+ * @param {(board: string) => object|undefined} entryOf
+ * @param {(lists: Array<[string, object[]]>) => object[]} [merge]
+ */
+export function mergedEntry(boards, entryOf, merge = mergeCatalogs) {
+  const loaded = boards.filter((b) => Array.isArray(entryOf(b)?.threads));
+  const waiting = boards.filter((b) => !entryOf(b) || entryOf(b).status === 'loading');
+  const failed = boards.filter((b) => entryOf(b)?.status === 'error');
+  const ats = loaded.map((b) => entryOf(b).at).filter(Number.isFinite);
+  return {
+    status: waiting.length ? 'loading' : failed.length && !loaded.length ? 'error' : 'ok',
+    threads: loaded.length ? merge(loaded.map((b) => [b, entryOf(b).threads])) : boards.length ? undefined : [],
+    at: ats.length ? Math.min(...ats) : undefined,
+    error: failed.length ? entryOf(failed[0]).error : null,
+    waiting,
+    failed,
+  };
 }
 
 /** "3 min ago" style age from a unix time (seconds). */

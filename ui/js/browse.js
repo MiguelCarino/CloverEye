@@ -16,6 +16,7 @@ import { saveControls, savedDate } from './offline.js';
 import { cardLabels } from './tag-view.js';
 import { threadDelta } from './redraw-model.js';
 import { attachColumns, revealPost, COLUMNS_CLASS } from './columns.js';
+import { boardHue } from './setup-model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** The layout toggle's picture: rows (a list) or two columns, in the
@@ -67,6 +68,18 @@ export function statusLine(entry, what) {
   if (text === null) return null;
   if (!entry || entry.status === 'loading') return h('p', { class: 'state-line', role: 'status', 'data-status': '' }, icon('refresh'), text);
   return h('p', { class: 'state-line browse__status', role: 'status', 'data-status': '', text });
+}
+
+/** The merged board's boards still loading and those that failed, once
+ *  some threads are on screen (browse-model.js mergedEntry), or null.
+ *  `data-merged-status` lets the shell swap it in place. */
+export function mergedLine(entry) {
+  if (!entry?.threads) return null;
+  const names = (list) => list.map((b) => `/${b}/`).join(' ');
+  const where = [];
+  if (entry.waiting?.length) where.push(`Still loading: ${entry.waiting.length}`);
+  if (entry.failed?.length) where.push(`Couldn’t load ${names(entry.failed)}`);
+  return where.length ? h('p', { class: 'state-line', role: 'status', 'data-merged-status': '' }, where.join(' · ')) : null;
 }
 
 /** "Open in archive (host)" for a thread the site no longer shows. */
@@ -218,7 +231,13 @@ function hiderButton(src, title, onRemove, key) {
   );
 }
 
-export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null }) {
+export function catalogView({ board, boards = null, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null }) {
+  // `boards`: the merged board (All favourites): every thread carries its
+  // own board, and a thread is board/No. (numbers repeat across boards)
+  const multi = Array.isArray(boards);
+  const boardOf = (t) => (multi ? t.board : board);
+  const keyOf = (t) => (multi ? `${t.board}/${t.no}` : t.no);
+  const cardKey = (t) => (multi ? `${t.board}-${t.no}` : String(t.no));
   const out = h('div', { class: 'browse' });
   const tools = h(
     'div',
@@ -226,8 +245,8 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
     h('input', {
       type: 'search',
       class: 'input',
-      placeholder: 'Search this catalog',
-      'aria-label': 'Search this catalog',
+      placeholder: multi ? 'Search these catalogs' : 'Search this catalog',
+      'aria-label': multi ? 'Search these catalogs' : 'Search this catalog',
       value: view.query,
       'data-key': `${keyPrefix}catalog-search`,
       // while an input method composes a word (Japanese, Chinese...), a
@@ -243,7 +262,7 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
       { class: 'input browse__sort', 'aria-label': 'Sort threads', 'data-key': `${keyPrefix}catalog-sort`, onchange: (e) => onView({ sort: e.target.value }) },
       B.CATALOG_SORTS.map((s) => h('option', { value: s.value, selected: s.value === view.sort, text: s.label })),
     ),
-    cloverButton(`${keyPrefix}catalog-refresh`, `${keyPrefix}catalog-refresh|${board}`, 'Refresh', onRefresh, { loading: entry?.status === 'loading' }),
+    cloverButton(`${keyPrefix}catalog-refresh`, `${keyPrefix}catalog-refresh|${multi ? '*' : board}`, 'Refresh', onRefresh, { loading: entry?.status === 'loading' }),
     onNewThread
       ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}new-thread`, title: 'New thread (R)', 'aria-keyshortcuts': 'R', onclick: onNewThread, ...pastaEvents(onPastas) }, icon('plus'), 'New thread')
       : null,
@@ -255,6 +274,8 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
   const status = statusLine(entry, 'catalog');
   if (status) out.append(status);
   if (entry?.status === 'error') out.append(errorBox(entry, 'catalog', onRefresh, keyPrefix));
+  const merged = multi ? mergedLine(entry) : null;
+  if (merged) out.append(merged);
 
   if (!entry?.threads) {
     if (entry?.status !== 'error') {
@@ -273,9 +294,11 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
 
   // a tag pressed: only the threads it finds
   // discarded threads are gone: not shown, not even with "Show them"
-  const arranged = B.arrangeCatalog(entry.threads, view).filter((t) => !isGoneMark(marks.get(t.no)) && (!activeTag || labels.get(t.no)?.some((g) => g.id === activeTag)));
-  const hiddenCount = arranged.filter((t) => isHiddenMark(marks.get(t.no))).length;
-  const list = view.showHidden ? arranged : arranged.filter((t) => !isHiddenMark(marks.get(t.no)));
+  const arranged = B.arrangeCatalog(entry.threads, view).filter((t) => !isGoneMark(marks.get(keyOf(t))) && (!activeTag || labels.get(keyOf(t))?.some((g) => g.id === activeTag)));
+  const hiddenCount = arranged.filter((t) => isHiddenMark(marks.get(keyOf(t)))).length;
+  const all = view.showHidden ? arranged : arranged.filter((t) => !isHiddenMark(marks.get(keyOf(t))));
+  // the merged board draws the first MERGED_MAX, and says so
+  const list = multi ? all.slice(0, B.MERGED_MAX) : all;
   if (hiddenCount) {
     out.append(
       h(
@@ -295,21 +318,38 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
     );
   }
   if (!list.length) {
-    out.append(h('p', { class: 'rail__empty', text: hiddenCount ? 'Every thread here is hidden.' : activeTag ? 'No thread here matches this tag.' : view.query ? 'No thread matches that search.' : 'This catalog is empty.' }));
+    out.append(
+      h('p', {
+        class: 'rail__empty',
+        text: hiddenCount
+          ? 'Every thread here is hidden.'
+          : activeTag
+            ? 'No thread here matches this tag.'
+            : view.query
+              ? 'No thread matches that search.'
+              : multi && !boards.length
+                ? 'No favourites yet. Star boards in All boards.'
+                : 'This catalog is empty.',
+      }),
+    );
     return out;
   }
-  const appear = appearing(`${keyPrefix}catalog`, board);
+  if (list.length < all.length) {
+    out.append(h('p', { class: 'state-line', role: 'status', text: `Showing the first ${list.length} of ${all.length} threads: search to find the others.` }));
+  }
+  const appear = appearing(`${keyPrefix}catalog`, multi ? `*${boards.join(' ')}` : board);
   out.append(
     h(
       'ul',
-      { class: 'catalog', 'aria-label': `/${board}/ catalog` },
+      { class: 'catalog', 'aria-label': multi ? 'All favourites' : `/${board}/ catalog` },
       list.map((t) => {
         // work mode and spoilers (Settings → Posts): a placeholder, no preview
         const pic = catalogThumbView(t, display || undefined);
-        const thumb = pic === 'thumb' ? bridge.thumbUrl(board, t) : null;
-        const full = thumb ? bridge.mediaUrl(board, t) : null;
+        const where = boardOf(t);
+        const thumb = pic === 'thumb' ? bridge.thumbUrl(where, t) : null;
+        const full = thumb ? bridge.mediaUrl(where, t) : null;
         const title = B.threadTitle(t);
-        const mark = marks.get(t.no);
+        const mark = marks.get(keyOf(t));
         return h(
           'li',
           { class: `catalog__item${isHiddenMark(mark) ? ' catalog__item--hidden' : mark === 'highlight' ? ' catalog__item--highlight' : ''}` },
@@ -318,17 +358,17 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
             {
               type: 'button',
               class: 'catalog-card',
-              'data-key': `${keyPrefix}thread-${t.no}`,
+              'data-key': `${keyPrefix}thread-${cardKey(t)}`,
               // Ctrl/⌘+click or a middle click: a new background tab of the
               // pane (with Shift, in front); "Open beside" makes a pane
-              onclick: (e) => onOpen(t.no, canSplit && (e.ctrlKey || e.metaKey) ? (e.shiftKey ? 'tab-front' : 'tab') : undefined),
+              onclick: (e) => onOpen(t.no, canSplit && (e.ctrlKey || e.metaKey) ? (e.shiftKey ? 'tab-front' : 'tab') : undefined, where),
               onmousedown: (e) => {
                 if (canSplit && e.button === 1) e.preventDefault(); // no autoscroll
               },
               onauxclick: (e) => {
                 if (canSplit && e.button === 1) {
                   e.preventDefault();
-                  onOpen(t.no, e.shiftKey ? 'tab-front' : 'tab');
+                  onOpen(t.no, e.shiftKey ? 'tab-front' : 'tab', where);
                 }
               },
             },
@@ -348,6 +388,8 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
                   : pic === 'spoiler'
                     ? h('span', { class: 'catalog-card__nofile catalog-card__nofile--spoiler', text: 'Spoiler' })
                     : h('span', { class: 'catalog-card__nofile', text: 'No file' }),
+              // the merged board: which board, on the picture
+              multi ? h('span', { class: 'board-tag catalog-card__board', style: { '--hue': boardHue(where) }, translate: 'no', text: `/${where}/` }) : null,
             ),
             // spoiler text stays hidden as in the thread (app.css .seg-spoiler)
             h('span', { class: 'catalog-card__title', translate: 'no' }, runsEl(B.titleRuns(t))),
@@ -364,11 +406,11 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
               h('span', { text: `R ${t.replies ?? 0}` }),
               h('span', { text: `I ${t.images ?? 0}` }),
             ),
-            cardLabels(labels.get(t.no)),
+            cardLabels(labels.get(keyOf(t))),
             onHide && (mark === 'hide' || mark === 'discard')
               ? // Hidden by a filter or a hide tag: hiding it by hand would
                 // change nothing; deleting what hid it shows it again.
-                hiderButton(hiderOf?.(t.no), title, onRemoveHider, `${keyPrefix}hide-${t.no}`)
+                hiderButton(hiderOf?.(t.no, where), title, onRemoveHider, `${keyPrefix}hide-${cardKey(t)}`)
               : onHide
                 ? h(
                     'button',
@@ -377,8 +419,8 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
                       class: 'icon-btn icon-btn--sm catalog-card__hide',
                       title: mark === 'hidden' ? 'Unhide this thread' : 'Hide this thread',
                       'aria-label': mark === 'hidden' ? `Unhide “${title}”` : `Hide “${title}”`,
-                      'data-key': `${keyPrefix}hide-${t.no}`,
-                      onclick: () => onHide(t.no),
+                      'data-key': `${keyPrefix}hide-${cardKey(t)}`,
+                      onclick: () => onHide(t.no, where),
                     },
                     icon(mark === 'hidden' ? 'eye' : 'eyeOff'),
                   )
@@ -391,8 +433,8 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
                     class: 'icon-btn icon-btn--sm catalog-card__beside',
                     title: 'Open beside',
                     'aria-label': `Open “${title}” beside this one`,
-                    'data-key': `${keyPrefix}beside-${t.no}`,
-                    onclick: () => onOpen(t.no, 'split'),
+                    'data-key': `${keyPrefix}beside-${cardKey(t)}`,
+                    onclick: () => onOpen(t.no, 'split', where),
                   },
                   icon('splitOpen'),
                 )
@@ -403,7 +445,7 @@ export function catalogView({ board, entry, view, bridge, keyPrefix = '', canSpl
     ),
   );
   const items = out.querySelectorAll('.catalog > .catalog__item');
-  list.forEach((t, i) => items[i] && appear(items[i], t.no));
+  list.forEach((t, i) => items[i] && appear(items[i], keyOf(t)));
   return out;
 }
 

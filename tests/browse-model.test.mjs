@@ -211,3 +211,66 @@ test('shownPosts: no backlinks from discarded or hidden posts; discarded posts u
   assert.deepEqual(b.refs.get(100), [121, 122], 'shown this time: its backlink is back');
   assert.deepEqual(B.shownPosts(posts, new Map(), new Set()).refs.get(100), [120, 121, 122]);
 });
+
+test('the merged board: catalogs as one list by last activity, stickies out, each thread with its board', () => {
+  assert.equal(B.lastActivity({ time: 5, last_modified: 9, last_replies: [{ time: 7 }] }), 9);
+  assert.equal(B.lastActivity({ time: 5, last_replies: [{ time: 6 }, { time: 7 }] }), 7, 'else the newest reply');
+  assert.equal(B.lastActivity({ time: 5 }), 5, 'else its own time');
+  assert.equal(B.lastActivity({}), 0);
+  const g = [
+    { no: 1, sticky: 1, last_modified: 999 },
+    { no: 10, last_modified: 50 },
+    { no: 11, last_modified: 30 },
+  ];
+  const v = [
+    { no: 10, last_modified: 40 },
+    { no: 7, last_modified: 50 },
+    null,
+    { no: 'x' },
+  ];
+  const out = B.mergeCatalogs([['g', g], ['v', v], ['a', null]]);
+  assert.deepEqual(out.map((t) => `${t.board}/${t.no}`), ['g/10', 'v/7', 'v/10', 'g/11'], 'ties: by board');
+  assert.ok(!('board' in g[1]), 'the catalogs are copied, never changed');
+  assert.deepEqual(B.mergeCatalogs(null), []);
+});
+
+test('the merged board: newest goes by post time, since numbers repeat across boards', () => {
+  const t = [
+    { no: 900, time: 10, board: 'g' },
+    { no: 5, time: 20, board: 'v' },
+  ];
+  assert.deepEqual(B.arrangeCatalog(t, { sort: 'new' }).map((x) => x.board), ['v', 'g']);
+});
+
+test('mergeMemo: the same catalog lists give the same merged list back', () => {
+  const merge = B.mergeMemo();
+  const g = [{ no: 1, time: 1 }];
+  const v = [{ no: 2, time: 2 }];
+  const a = merge([['g', g], ['v', v]]);
+  assert.equal(merge([['g', g], ['v', v]]), a);
+  assert.notEqual(merge([['g', g], ['v', [...v]]]), a, 'a new copy of one catalog');
+  assert.notEqual(merge([['g', g]]), a, 'a board fewer');
+});
+
+test('mergedEntry: loading while any board loads, an error only when all failed', () => {
+  const err = new Error('down');
+  const cats = {
+    g: { status: 'ok', threads: [{ no: 1, time: 3 }], at: 200 },
+    v: { status: 'loading', threads: [{ no: 2, time: 4 }], at: 100 },
+    x: { status: 'error', error: err },
+  };
+  const e = B.mergedEntry(['g', 'v', 'x', 'y'], (b) => cats[b]);
+  assert.equal(e.status, 'loading');
+  assert.deepEqual(e.waiting, ['v', 'y'], 'loading, or never asked for');
+  assert.deepEqual(e.failed, ['x']);
+  assert.equal(e.at, 100, 'the oldest copy');
+  assert.equal(e.error, err);
+  assert.deepEqual(e.threads.map((t) => t.board), ['v', 'g']);
+  const failed = B.mergedEntry(['x'], (b) => cats[b]);
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.threads, undefined);
+  assert.equal(B.mergedEntry(['g', 'x'], (b) => cats[b]).status, 'ok', 'one board failed, the rest shown');
+  const none = B.mergedEntry([], (b) => cats[b]);
+  assert.equal(none.status, 'ok');
+  assert.deepEqual(none.threads, [], 'no favourites: an empty list, not a skeleton');
+});

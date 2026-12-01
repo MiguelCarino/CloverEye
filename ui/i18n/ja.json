@@ -1204,5 +1204,8 @@
  "{0} of {1} lines": "{1} 行中 {0} 行",
  "1 line, {0} characters": "1 行、{0} 文字",
  "{0} lines, {1} characters": "{0} 行、{1} 文字",
- "No lines match the filters.": "絞り込みに合う行はありません。"
+ "No lines match the filters.": "絞り込みに合う行はありません。",
+ "All favourites": "すべてのお気に入り",
+ "Search these catalogs": "これらのカタログを検索",
+ "Showing the first {0} of {1} threads: search to find the others.": "{1} 件中、最初の {0} 件のスレッドを表示しています。ほかは検索で探せます。"
 }
