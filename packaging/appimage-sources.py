@@ -10,6 +10,8 @@ after `cargo tauri build`, against the AppDir the bundler left behind:
 Writes to out-dir:
     sources.tsv   source package <TAB> version, one line each, sorted
     files.tsv     AppDir path <TAB> binary package <TAB> source package
+                  (package "-": a file Tauri's bundler downloads, source in the tar)
+    tauri.txt     those downloads' projects, one each (tauri-gstreamer-plugin)
     unresolved.txt  AppDir files no package owns (generated caches only)
 
 It reads dpkg's own file lists (/var/lib/dpkg/info/*.list) and asks
@@ -28,6 +30,8 @@ out.mkdir(parents=True, exist_ok=True)
 
 # Files CloverEye itself puts in the AppDir (its own source is in the tar).
 OWN = {"AppRun", "AppRun.wrapped", "CloverEye.desktop", "CloverEye.png", "clovereye.png", ".DirIcon", "usr/bin/clovereye"}
+# Files Tauri's bundler downloads itself, prebuilt: build-appimage.sh puts their source in the tar.
+TAURI = {"usr/lib/gstreamer-1.0/libgsttauriasset.so": "tauri-gstreamer-plugin"}
 # Caches and indexes the bundler generates at build time from bundled files.
 GENERATED = ("gschemas.compiled", "loaders.cache", "immodules.cache", "giomodule.cache")
 
@@ -72,9 +76,12 @@ def source(pkg: str):
     return source_of[pkg]
 
 
-rows, unresolved, missing_libs = [], [], []
+rows, unresolved, missing_libs, tauri = [], [], [], []
 for f in sorted(p for p in appdir.rglob("*") if p.is_file() or p.is_symlink()):
     rel = f.relative_to(appdir).as_posix()
+    if rel in TAURI:
+        tauri.append((rel, TAURI[rel]))
+        continue
     if rel in OWN or rel.startswith("apprun-hooks/") or rel.startswith("usr/share/icons/") or rel == "usr/share/applications/CloverEye.desktop":
         continue
     pkg = owner(rel)
@@ -89,7 +96,9 @@ for f in sorted(p for p in appdir.rglob("*") if p.is_file() or p.is_symlink()):
 
 sources = sorted({(src, ver) for _, _, src, ver in rows})
 (out / "sources.tsv").write_text("".join(f"{s}\t{v}\n" for s, v in sources))
-(out / "files.tsv").write_text("".join(f"{r}\t{p}\t{s}\n" for r, p, s, _ in rows))
+(out / "files.tsv").write_text("".join(f"{r}\t{p}\t{s}\n" for r, p, s, _ in rows)
+                               + "".join(f"{r}\t-\t{s}\n" for r, s in tauri))
+(out / "tauri.txt").write_text("".join(f"{s}\n" for s in sorted({s for _, s in tauri})))
 (out / "unresolved.txt").write_text("".join(f"{u}\n" for u in unresolved))
 print(f"{len(rows)} files from {len(sources)} source packages; {len(unresolved)} unresolved")
 if missing_libs:

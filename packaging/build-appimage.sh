@@ -5,10 +5,13 @@
 # Fedora, inside an Ubuntu 22.04 container so it runs on glibc 2.35 and newer,
 # and the Corresponding Source tar that goes with it.
 #
-# Usage: packaging/build-appimage.sh [--no-sources] [out-dir]
+# Usage: packaging/build-appimage.sh [--here] [--no-sources] [out-dir]
 #   out-dir defaults to $XDG_CACHE_HOME/clovereye/packaging (never the repo).
 #   --no-sources skips the sources tar: for a quick local rebuild, never for
 #   a release.
+#   --here runs the container's steps right here, in an Ubuntu 22.04 that is
+#   already a throwaway container (the release workflow's job, as root): it
+#   upgrades and installs packages with apt, so never on a computer of your own.
 #
 # Output:
 #   CloverEye-<version>-x86_64.AppImage
@@ -38,21 +41,37 @@
 # Rosetta): the AppImage is x86_64 only.
 set -euo pipefail
 
-sources=1
-if [ "${1:-}" = "--no-sources" ]; then sources=0; shift; fi
+sources=1 here=0
+while :; do
+  case ${1:-} in
+    --no-sources) sources=0; shift ;;
+    --here) here=1; shift ;;
+    *) break ;;
+  esac
+done
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/clovereye/packaging}
 mkdir -p "$out"
-command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+out=$(cd "$out" && pwd)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/src-tauri/Cargo.toml" | head -1)
 commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
 git -C "$repo" diff --quiet HEAD 2>/dev/null || commit="$commit (with uncommitted changes)"
 
-exec podman run --rm -i --security-opt label=disable ${PLATFORM:+--platform "$PLATFORM"} \
-    -v "$repo:/src:ro" -v "$out:/out" \
-    -v clovereye-appimage-cargo:/root/.cargo -v clovereye-appimage-rustup:/root/.rustup \
-    -e JOBS -e VERSION="$version" -e COMMIT="$commit" -e SOURCES="$sources" -e UBUNTU_MIRROR \
-    docker.io/library/ubuntu:22.04 bash -s <<'EOF'
+steps() {   # the container's steps (stdin): here, or in a new Ubuntu 22.04 container
+  if [ "$here" = 1 ]; then
+    grep -qx 'VERSION_ID="22.04"' /etc/os-release && grep -qx 'ID=ubuntu' /etc/os-release && [ "$(id -u)" = 0 ] \
+      || { echo "--here runs only as root in an Ubuntu 22.04 container" >&2; exit 1; }
+    SRC=$repo OUT=$out VERSION=$version COMMIT=$commit SOURCES=$sources exec bash -s
+  fi
+  command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+  exec podman run --rm -i --security-opt label=disable ${PLATFORM:+--platform "$PLATFORM"} \
+      -v "$repo:/src:ro" -v "$out:/out" \
+      -v clovereye-appimage-cargo:/root/.cargo -v clovereye-appimage-rustup:/root/.rustup \
+      -e JOBS -e VERSION="$version" -e COMMIT="$commit" -e SOURCES="$sources" -e UBUNTU_MIRROR -e SRC=/src -e OUT=/out \
+      docker.io/library/ubuntu:22.04 bash -s
+}
+
+steps <<'EOF'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive PATH=/root/.cargo/bin:$PATH APPIMAGE_EXTRACT_AND_RUN=1
 # UBUNTU_MIRROR (e.g. http://us.archive.ubuntu.com) replaces archive.ubuntu.com
@@ -93,7 +112,8 @@ copy_tree() {   # copy_tree <from> <to>: every entry except target/ and .git
     esac
   done
 }
-copy_tree /src /build
+build=$(mktemp -d)
+copy_tree "$SRC" "$build"
 # AppImages write "AI\x02" into spare ELF header bytes; Rosetta's binfmt match
 # (PLATFORM=linux/amd64 on a Mac) then refuses them ("Exec format error").
 # Tauri clears those bytes on linuxdeploy but not on the AppImage plugin it
@@ -105,9 +125,9 @@ mkdir -p "${plugin%/*}"
   https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
 chmod +x "$plugin"
 printf '\0\0\0' | dd of="$plugin" bs=1 seek=8 count=3 conv=notrunc 2>/dev/null
-cd /build/src-tauri
-CARGO_BUILD_JOBS=${JOBS:-4} cargo tauri build --verbose --bundles appimage -- --locked
-app=/out/CloverEye-$VERSION-x86_64.AppImage
+cd "$build/src-tauri"
+CARGO_BUILD_JOBS=${JOBS:-4} cargo tauri build --verbose --bundles appimage -- --locked 2>&1 | tee /tmp/tauri-build.log
+app=$OUT/CloverEye-$VERSION-x86_64.AppImage
 cp target/release/bundle/appimage/*.AppImage "$app"
 chmod 0755 "$app"
 echo "$app"
@@ -117,10 +137,17 @@ echo "$app"
 name=CloverEye-$VERSION-appimage-sources
 src=/tmp/srctar/$name
 mkdir -p "$src/ubuntu"
-python3 /build/packaging/appimage-sources.py target/release/bundle/appimage/CloverEye.AppDir "$src"
+python3 "$build/packaging/appimage-sources.py" target/release/bundle/appimage/CloverEye.AppDir "$src"
 mkdir "$src/clovereye"
-copy_tree /src "$src/clovereye"
+copy_tree "$SRC" "$src/clovereye"
 cp -r target/release/bundle/appimage/CloverEye.AppDir/apprun-hooks "$src/appimage-tools-apprun-hooks"
+# Tauri's own prebuilt downloads (tauri.txt): the source at the release tag the bundler fetched, from its log.
+while read -r project; do
+  tag=$(grep -o "github.com/tauri-apps/$project/releases/download/[^/]*/" /tmp/tauri-build.log | head -1 | cut -d/ -f6)
+  [ -n "$tag" ] || { echo "no $project download in the build log: which release did Tauri bundle?" >&2; exit 1; }
+  curl -sSLf -o "$src/$project-$tag.tar.gz" "https://github.com/tauri-apps/$project/archive/refs/tags/$tag.tar.gz"
+  echo "$project $tag" >>"$src/tauri-downloads.txt"
+done <"$src/tauri.txt"
 while IFS=$'\t' read -r pkg ver; do
   mkdir -p "$src/ubuntu/$pkg"
   (cd "$src/ubuntu/$pkg" && apt-get source -qq --download-only -o Acquire::Retries=5 "$pkg=$ver" >/dev/null 2>"/tmp/apt-source-$pkg.log") \
@@ -146,6 +173,12 @@ files.tsv       Every bundled file, the binary package that ships it and its
                 source package.
 unresolved.txt  Bundled files no package owns: caches generated at build time
                 from the bundled files (GSettings schemas, loader caches).
+tauri-gstreamer-plugin-<tag>.tar.gz
+                The source (Apache-2.0 or MIT) of the GStreamer plugin
+                usr/lib/gstreamer-1.0/libgsttauriasset.so, which Tauri's
+                bundler downloads prebuilt from
+                https://github.com/tauri-apps/tauri-gstreamer-plugin at that
+                release tag (tauri-downloads.txt).
 appimage-tools-apprun-hooks/
                 The start-up hooks written by linuxdeploy's GTK and GStreamer
                 plugins (MIT), as bundled. The AppImage runtime (MIT) is
@@ -155,6 +188,6 @@ appimage-tools-apprun-hooks/
 
 Built in docker.io/library/ubuntu:22.04 by packaging/build-appimage.sh.
 README
-tar -cf "/out/$name.tar" -C /tmp/srctar "$name"
-echo "/out/$name.tar ($(du -h "/out/$name.tar" | cut -f1), $(wc -l <"$src/sources.tsv") source packages)"
+tar -cf "$OUT/$name.tar" -C /tmp/srctar "$name"
+echo "$OUT/$name.tar ($(du -h "$OUT/$name.tar" | cut -f1), $(wc -l <"$src/sources.tsv") source packages)"
 EOF

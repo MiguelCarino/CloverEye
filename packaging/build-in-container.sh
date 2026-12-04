@@ -4,8 +4,11 @@
 # Run packaging/build-rpm.sh, unchanged, inside a Fedora container, to build
 # the RPM for a release other than the host's.
 #
-# Usage: packaging/build-in-container.sh <fedora-release> [out-dir]
+# Usage: packaging/build-in-container.sh [--here] <fedora-release> [out-dir]
 #        packaging/build-in-container.sh 44
+#   --here runs the container's steps right here, in a Fedora <fedora-release>
+#   that is already a throwaway container (the release workflow's job, as root):
+#   it installs packages with dnf, so never on a computer of your own.
 # Needs podman. The repository is mounted read-only and copied in (uncommitted
 # edits included), so the build never writes into the working tree; SELinux
 # labelling is off for the container so the host files keep their labels. Results
@@ -15,16 +18,28 @@
 # (podman machine with Rosetta); without it the container, and the RPM, is aarch64.
 set -euo pipefail
 
-rel=${1:?usage: build-in-container.sh <fedora-release> [out-dir]}
+here=0
+if [ "${1:-}" = --here ]; then here=1; shift; fi
+rel=${1:?usage: build-in-container.sh [--here] <fedora-release> [out-dir]}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${2:-${XDG_CACHE_HOME:-$HOME/.cache}/clovereye/packaging}
 mkdir -p "$out"
-command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+out=$(cd "$out" && pwd)
 
-exec podman run --rm -i --security-opt label=disable ${PLATFORM:+--platform "$PLATFORM"} \
-    -v "$repo:/src:ro" -v "$out:/out" -v clovereye-cargo-cache:/root/.cargo/registry \
-    -e JOBS \
-    "registry.fedoraproject.org/fedora:$rel" bash -s <<'EOF'
+steps() {   # the container's steps (stdin): here, or in a new Fedora container
+  if [ "$here" = 1 ]; then
+    [ "$(rpm -E %fedora 2>/dev/null)" = "$rel" ] && [ "$(id -u)" = 0 ] \
+      || { echo "--here runs only as root in a Fedora $rel container" >&2; exit 1; }
+    SRC=$repo OUT=$out exec bash -s
+  fi
+  command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+  exec podman run --rm -i --security-opt label=disable ${PLATFORM:+--platform "$PLATFORM"} \
+      -v "$repo:/src:ro" -v "$out:/out" -v clovereye-cargo-cache:/root/.cargo/registry \
+      -e JOBS -e SRC=/src -e OUT=/out \
+      "registry.fedoraproject.org/fedora:$rel" bash -s
+}
+
+steps <<'EOF'
 set -euo pipefail
 dnf -y -q install --setopt=install_weak_deps=False \
     cargo rust rpm-build gcc webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel \
@@ -43,6 +58,7 @@ copy_tree() {   # copy_tree <from> <to>: every entry except target/
     esac
   done
 }
-copy_tree /src /build
-/build/packaging/build-rpm.sh /out
+build=$(mktemp -d)
+copy_tree "$SRC" "$build"
+"$build/packaging/build-rpm.sh" "$OUT"
 EOF
