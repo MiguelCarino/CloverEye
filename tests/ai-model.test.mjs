@@ -198,3 +198,33 @@ test('the browser preview holds a model once asked, and unloads only what it hol
   assert.equal((await b.aiLoaded('lmstudio', 1234)).supported, false, 'only Ollama can be asked');
   assert.equal((await b.aiUnload('lmstudio', 1234, 'x')).supported, false);
 });
+
+test('summaryPick: the OP, then the most quoted posts from across the thread, within the budget, in thread order', async () => {
+  const { summaryPick } = await import('../ui/js/ai-model.js');
+  const doc = (no, text, op = false) => ({ board: 'g', thread: 1, no, op, sub: '', text, file: '', time: 0, saved: false });
+  const docs = [doc(1, 'What laptop for Linux?', true)];
+  for (let n = 2; n <= 101; n++) docs.push(doc(n, n % 10 === 0 ? `>>${n - 1} agreed` : `post ${n} ${'words '.repeat(20)}`));
+  const quotedLate = 95;
+  docs.push(doc(102, `>>${quotedLate} yes`), doc(103, `>>${quotedLate} this`));
+  const all = summaryPick(docs, 1e9);
+  assert.equal(all.posts.length, docs.length, 'room for all: all of them');
+  const small = summaryPick(docs, 400);
+  assert.ok(small.posts.length > 2 && small.posts.length < docs.length);
+  assert.equal(small.posts[0].no, 1, 'the OP first');
+  assert.ok(small.posts.some((d) => d.no === quotedLate), 'a post quoted twice is in');
+  assert.ok(small.posts.some((d) => d.no > 60), 'the end of the thread is sampled too');
+  assert.ok(small.posts.some((d) => d.no < 20), 'and the start');
+  assert.deepEqual(small.posts.map((d) => d.no), [...small.posts.map((d) => d.no)].sort((a, b) => a - b));
+  assert.ok(small.tokens <= 400);
+  assert.deepEqual(summaryPick([], 100).posts, []);
+  // one post too long for what is left does not stop the rest
+  const long = [doc(1, 'op', true), doc(2, 'x'.repeat(5000)), doc(3, 'short')];
+  assert.deepEqual(summaryPick(long, 60).posts.map((d) => d.no), [1, 3]);
+});
+
+test('buildMessages: a summary says it is a sample and gives the task', async () => {
+  const { buildMessages, SUMMARY_TASK } = await import('../ui/js/ai-prompt.js');
+  const m = buildMessages({ question: SUMMARY_TASK, posts: [{ board: 'g', thread: 1, no: 1, op: true, sub: '', text: 'hi', time: 0 }], scope: 'the thread', sample: true });
+  assert.match(m.at(-1).content, /a sample across the whole thread/);
+  assert.match(m.at(-1).content, /Task: Summarise this thread/);
+});

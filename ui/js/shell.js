@@ -17,6 +17,9 @@ import { galleryItems } from './gallery-model.js';
 import { openGallery } from './gallery.js';
 import { fileShown } from './setup.js';
 import * as F from './filter-model.js';
+import * as AL from './alert-model.js';
+import { alertsView } from './alerts-view.js';
+import { startFilterDraft } from './filters-view.js';
 import { hiddenPosts } from './hide-model.js';
 import * as U from './unread-model.js';
 import { idCounts, toggleIdHighlight } from './ids-model.js';
@@ -30,6 +33,7 @@ import * as SM from './stats-model.js';
 import { createStats } from './stats.js';
 import { statsView, statusText, FOURSTATS_URL } from './stats-view.js';
 import { askView, newAsk, stopAsk } from './ai-view.js';
+import { aiReady } from './ai-model.js';
 import { idleDetect, runDetect, runMemory, unloadModel } from './ai-setup-view.js';
 import { openLogDialog } from './log-dialog.js';
 import { createLibrary } from './library.js';
@@ -44,6 +48,7 @@ import * as P from './pasta-model.js';
 import * as K from './keys-model.js';
 import { openPastas, pastasOpen, savePastaFrom } from './pasta-view.js';
 import { log } from './log.js';
+import { tr } from './i18n.js';
 import { errorKind, viewFields, changedKeys, keysFields, createTally, onlyDiagnosticsDiffer } from './log-model.js';
 
 /** A catalog is fetched again on its own after this long (manual Refresh
@@ -159,6 +164,7 @@ export function openShell({
   const ac = new AbortController();
   let closed = false;
   let watchTimer = null;
+  let alertTimer = null;
   // What was drawn, added up and logged at most once a minute (debug):
   // full redraws, panes, panes grown in place, the sidebar, status patches.
   const draws = createTally();
@@ -780,6 +786,8 @@ export function openShell({
       // a catalog loaded anyway is a board activity sample: no extra request
       stats.recordCatalog(board, res?.data);
       if (!quiet) noteTagFinds(board, st.cats[board].threads);
+      // Notify filters on this board (main window only: one notification)
+      if (!quiet && isMain) checkAlerts(board, null, AL.catalogPosts(threads));
       // the first copy, or Refresh: a line; the copies after it, at debug
       const fields = { board, threads: threads.length, quiet, force: Boolean(force), freshness: String(res?.freshness || ''), ms };
       if (!prev?.threads || force) log.info('catalog', 'catalog.loaded', fields);
@@ -957,6 +965,10 @@ export function openShell({
         st.threads[key] = { status: 'ok', posts, at, freshness: res?.freshness, error: null, gone: false, fresh };
         settlePending(board, no);
         countRepliesToYou(board, posts);
+        if (isMain) {
+          checkAlerts(board, no, posts);
+          if (prev?.posts) notifyReplies(board, no, posts, fresh);
+        }
       }
       const op = posts[0];
       // the first copy is a line; the polls after it are at debug, and only
@@ -1241,6 +1253,99 @@ export function openShell({
       st.watchBusy = false;
       if (!closed) watchTimer = setTimeout(watchTick, intervalMs());
     }
+  }
+
+  // ---------------------------------------------------------------- alerts
+
+  /** New posts Notify filters match in what just loaded: kept in the
+   *  Alerts list, counted in the sidebar, and a desktop notification. */
+  function checkAlerts(board, thread, posts) {
+    if (!settings.filters?.some((f) => f.action === 'notify')) return;
+    const run = (s) => AL.checkPosts(s.alerts, s.filters, { board, thread, posts });
+    const { alerts, found } = run(settings);
+    if (alerts === settings.alerts) return;
+    save({ ...settings, alerts }, { op: [`alerts:${board}/${thread || 'c'}`, (s) => ({ ...s, alerts: run(s).alerts })] });
+    if (!found.length) return;
+    log.info('filters', 'alerts.found', { board, thread: thread || 0, found: found.length });
+    invalidate({ rail: true, panes: panesWhere((v) => v.kind === 'alerts') });
+    if (settings.alerts?.system !== false) desktopNotify(AL.notificationFor(found, settings.filters), 'alerts');
+  }
+
+  /** A desktop notification; one that fails is said in the log only. */
+  function desktopNotify(n, why) {
+    if (!n || !bridge?.notify) return;
+    // the title in the UI's language; the body is the post's own words
+    Promise.resolve(bridge.notify({ title: tr(n.title), body: n.body })).catch((e) => log.warn('filters', 'notify.failed', { why, kind: errorKind(e) }));
+  }
+
+  /** Setup's "Notify me about replies to my posts": new replies to a post
+   *  of yours in a thread that updated (not its first load). */
+  function notifyReplies(board, no, posts, fresh) {
+    if (!settings.watch?.notifyReplies || !fresh?.size || !settings.yous?.length) return;
+    const you = postMarks(board, posts).you;
+    const replies = posts.filter((p) => fresh.has(p.no) && you.has(p.no));
+    if (!replies.length) return;
+    log.info('watch', 'replies.notified', { board, thread: no, replies: replies.length });
+    const title = replies.length === 1 ? `A reply to your post on /${board}/` : `${replies.length} replies to your posts on /${board}/`;
+    desktopNotify({ title, body: AL.excerptOf(replies[replies.length - 1]) || `No. ${replies[replies.length - 1].no}` }, 'replies');
+  }
+
+  /** Notify filters' boards and threads (main window only): a board's
+   *  catalog when it is a minute old or more, a thread that is not open
+   *  (open ones update themselves). Through the queue, like the watcher. */
+  async function alertTick() {
+    if (closed) return;
+    const { boards: list, threads } = AL.alertTargets(settings.filters);
+    let asked = 0;
+    try {
+      for (const b of list) {
+        if (closed) return;
+        if (M.boardHidden(settings, b, boards)) continue;
+        const c = st.cats[b];
+        if (c?.status === 'loading' || (c?.status === 'ok' && Date.now() - c.at < AL.CATALOG_ALERT_MS)) continue;
+        asked += 1;
+        await loadCatalog(b, true);
+      }
+      for (const t of threads) {
+        if (closed) return;
+        const e = st.threads[tkey(t.board, t.no)];
+        if (isOpen(t.board, t.no) || e?.gone || e?.posts?.[0]?.archived || M.boardHidden(settings, t.board, boards)) continue;
+        asked += 1;
+        await loadThread(t.board, t.no);
+      }
+      if (asked) log.debug('filters', 'alerts.tick', { boards: list.length, threads: threads.length, asked });
+    } catch (e) {
+      log.warn('filters', 'alerts.tick.failed', { kind: errorKind(e), asked });
+    } finally {
+      if (!closed) alertTimer = setTimeout(alertTick, Math.max(intervalMs(), AL.CATALOG_ALERT_MS));
+    }
+  }
+
+  /** Opens the post an alert is about, and marks it read. */
+  function openAlert(a, from) {
+    const next = AL.markAlertsRead(settings.alerts, a.id);
+    if (next !== settings.alerts) {
+      save({ ...settings, alerts: next }, { op: [`alert-read:${a.id}`, (s) => ({ ...s, alerts: AL.markAlertsRead(s.alerts, a.id) })] });
+      invalidate({ rail: true, panes: panesWhere((v) => v.kind === 'alerts') });
+    }
+    showCited({ board: a.board, thread: a.thread, no: a.no }, from);
+  }
+
+  function changeAlerts(fn, what) {
+    const next = fn(settings.alerts);
+    if (next === settings.alerts) return;
+    log.info('filters', what, {});
+    save({ ...settings, alerts: next }, { op: [what, (s) => ({ ...s, alerts: fn(s.alerts) })] });
+    render();
+  }
+
+  /** "Notify me…" on a board or a thread: Settings → Filters with a new
+   *  Notify filter started for it. */
+  function notifyMe(board, thread = 0, i = st.focus) {
+    startFilterDraft({ action: 'notify', boardsText: board, thread });
+    goto({ kind: 'settings' }, i);
+    showSection(root.querySelector('#set-filters'));
+    root.querySelector('#filter-pattern')?.focus();
   }
 
   /** A thread being opened: its "New posts" line goes after what was read
@@ -2111,6 +2216,7 @@ export function openShell({
             }
           : (it) => bridge.saveMedia(it.full, it.name, settings.files?.downloadDir || ''),
       preload: settings.display?.galleryPreload !== false,
+      onOpenLink: (url) => openLink(url),
       onClose: (no) => {
         log.info('gallery', 'gallery.closed', { board: v.board, thread: v.no, open_s: Math.round((performance.now() - opened) / 1000) });
         const el = root.querySelector(`[data-pane="${paneIndex}"] [data-no="${no}"]`);
@@ -2730,6 +2836,18 @@ export function openShell({
     showUnread();
   }
 
+  /** Alerts in the sidebar, with how many are new: once there is a Notify
+   *  filter or an alert. */
+  function alertsRailItem(shown) {
+    const list = settings.alerts?.list || [];
+    if (!list.length && !settings.filters?.some((f) => f.action === 'notify')) return null;
+    const unread = AL.unreadAlerts(settings.alerts);
+    return railItem(
+      [icon('bell'), h('span', { text: 'Alerts' }), unread ? h('span', { class: 'badge', 'data-alerts-badge': '', 'aria-label': `${unread} new`, text: String(unread) }) : null],
+      { current: shown((x) => x.kind === 'alerts'), key: 'alerts', onclick: () => goto({ kind: 'alerts' }) },
+    );
+  }
+
   function watchedRail() {
     const list = settings.watched || [];
     if (!list.length) return h('p', { class: 'rail__empty', text: 'Nothing watched yet.' });
@@ -2785,6 +2903,31 @@ export function openShell({
       return { kind: v.kind, board: v.board, no: v.no, title: B.threadTitle(e.posts[0], 60) };
     }
     return null;
+  }
+
+  /** Summarise from a thread's bar: the Ask pane right after this one
+   *  (made when there is none reading this thread) summarises it. */
+  function summarise(i) {
+    const v = st.panes[i]?.view;
+    if ((v?.kind !== 'thread' && v?.kind !== 'offline') || !aiReady(settings.ai)) return;
+    let j = i + 1;
+    const next = st.panes[j];
+    const reuse = next?.view?.kind === 'ask' && askThread(j)?.no === v.no && askThread(j)?.board === v.board;
+    if (!reuse) {
+      if (st.panes.length >= MAX_PANES) {
+        toast('Close a pane first: the summary opens in Ask, beside the thread.');
+        return;
+      }
+      openBeside({ kind: 'ask' }, i);
+      j = i + 1;
+    }
+    const pane = st.panes[j];
+    if (pane?.view?.kind !== 'ask') return;
+    log.info('ai', 'ai.summary.asked', { board: v.board, thread: v.no, reused: reuse });
+    pane.ask.scope = 'thread';
+    pane.ask.pending = { kind: 'summary', board: v.board, no: v.no };
+    st.focus = j;
+    render();
   }
 
   /** What a question reads (ai-model.js corpus): loaded threads, catalogs
@@ -2891,6 +3034,8 @@ export function openShell({
       isYou: (no) => isYouOn(v.board, no),
       onRefresh: () => (log.info('tabs', 'refresh', { ...viewFields(v), pane: i, via: 'button' }), loadThread(v.board, v.no)),
       onWatch: () => toggleWatchThread(v.board, v.no),
+      onNotify: () => notifyMe(v.board, v.no, i),
+      onSummarise: aiReady(settings.ai) ? () => summarise(i) : null,
       onReply: (quote = null, selection = '') => composer.open({ board: v.board, thread: v.no, quote: quote || 0, selection }),
       onPastas: (anchor) => openPastasFor(anchor, { board: v.board, thread: v.no }),
       layout: CM.layoutOf(v, settings.display),
@@ -3018,6 +3163,7 @@ export function openShell({
                 : goto({ kind: 'thread', board: v.board, no }, i),
           onRefresh: () => (log.info('tabs', 'refresh', { ...viewFields(v), pane: i, via: 'button' }), loadCatalog(v.board, true)),
           onNewThread: () => composer.open({ board: v.board, thread: 0 }),
+          onNotify: () => notifyMe(v.board, 0, i),
           onPastas: (anchor) => openPastasFor(anchor, { board: v.board, thread: 0 }),
           onView: (patch) => {
             Object.assign(pane.catView, patch);
@@ -3158,6 +3304,24 @@ export function openShell({
       title = [h('span', { class: 'centre__title-text', text: 'Library' })];
       windowTitle = 'Library';
       body.append(libraryBody(i));
+    } else if (v.kind === 'alerts') {
+      title = [icon('bell'), h('span', { class: 'centre__title-text', text: 'Alerts' })];
+      windowTitle = 'Alerts';
+      body.append(
+        alertsView({
+          alerts: settings.alerts,
+          filters: settings.filters,
+          keyPrefix: prefix,
+          tag,
+          onOpen: (a) => openAlert(a, i),
+          onReadAll: () => changeAlerts((x) => AL.markAlertsRead(x), 'alerts.read'),
+          onClear: () => changeAlerts((x) => AL.clearAlerts(x), 'alerts.cleared'),
+          onFilters: () => {
+            goto({ kind: 'settings' }, i);
+            showSection(root.querySelector('#set-filters'));
+          },
+        }),
+      );
     } else if (v.kind === 'stats') {
       title = [h('span', { class: 'centre__title-text', text: 'Stats' })];
       windowTitle = 'Stats';
@@ -3476,6 +3640,7 @@ export function openShell({
             key: 'stats',
             onclick: () => goto({ kind: 'stats' }),
           }),
+          alertsRailItem(shown),
           settings.ai?.enabled
             ? railItem([icon('sparkle'), h('span', { text: 'Ask' })], {
                 current: shown((x) => x.kind === 'ask'),
@@ -4422,6 +4587,7 @@ export function openShell({
   render();
   for (const v of views()) enter(v);
   if (isMain) watchTimer = setTimeout(watchTick, 2000);
+  if (isMain) alertTimer = setTimeout(alertTick, 5000);
   loadSaved();
   /** What is still waiting to be stored, stored now: the window is closing
    *  (app.js). What is on screen counts as read first. Resolves once the
@@ -4453,6 +4619,7 @@ export function openShell({
       stats.close();
       clearTimeout(statsTimer);
       clearTimeout(watchTimer);
+      clearTimeout(alertTimer);
       clearTimeout(saveTimer);
       saveTimer = null;
       pendingOps = new Map();

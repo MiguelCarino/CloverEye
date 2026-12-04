@@ -69,7 +69,7 @@ export function systemPrompt(lang = 'en') {
  * @param {Array<{question: string, answer: string}>} [o.history]  earlier turns of this conversation
  * @param {string} [o.lang]
  */
-export function buildMessages({ question, posts, scope, history = [], lang = 'en' }) {
+export function buildMessages({ question, posts, scope, history = [], lang = 'en', sample = false }) {
   const material = posts.length ? posts.map(postBlock).join('\n\n') : '(no posts are loaded)';
   const msgs = [{ role: 'system', content: systemPrompt(lang) }];
   for (const turn of history.slice(-2)) {
@@ -78,10 +78,17 @@ export function buildMessages({ question, posts, scope, history = [], lang = 'en
   }
   msgs.push({
     role: 'user',
-    content: `Searched: ${scope}. The ${posts.length} most relevant posts:\n\n${material}\n\n---\nQuestion: ${question}`,
+    content: sample
+      ? `Thread: ${scope}. ${posts.length} of its posts, its opening post first, then a sample across the whole thread (the posts quoted most):\n\n${material}\n\n---\nTask: ${question}`
+      : `Searched: ${scope}. The ${posts.length} most relevant posts:\n\n${material}\n\n---\nQuestion: ${question}`,
   });
   return msgs;
 }
+
+/** What the model is asked for Summarise thread (the person sees
+ *  "Summarise this thread"). */
+export const SUMMARY_TASK =
+  'Summarise this thread. Start with one sentence on what the opening post asks or says. Then a short list: the main points and positions posters take, what most replies focus on, where they disagree, and any sources or links posted that others discuss. Cite posts for each point. Leave out insults and off-topic posts.';
 
 /** The browser preview's answer (bridge.js mock): cites the posts it got. */
 export function mockAnswer(nos) {

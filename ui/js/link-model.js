@@ -4,6 +4,8 @@
 // An embed is a click-to-load frame on one of EMBED_HOSTS; nothing loads
 // before the person asks for it. DOM-free, so it runs under `node --test`.
 
+import { commentText } from './render.js';
+
 /** Settings → Content → Embeds. */
 export const EMBED_MODES = Object.freeze(['off', 'click']);
 
@@ -201,4 +203,38 @@ export function embedFor(href) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (u.username || u.password) return null;
   return youtube(u) || vimeo(u) || streamable(u) || soundcloud(u);
+}
+
+/**
+ * Every web address in a thread's posts, once each, in the order they were
+ * first posted: { href, text (as first written), host, posts: [No.…] }.
+ * `skip`: post numbers left out (hidden or filtered posts).
+ */
+export function threadLinks(posts, skip = null) {
+  const by = new Map();
+  for (const p of Array.isArray(posts) ? posts : []) {
+    if (!p?.com || skip?.has(p.no)) continue;
+    for (const part of findLinks(commentText(p.com))) {
+      if (!part.href) continue;
+      let l = by.get(part.href);
+      if (!l) {
+        let host = '';
+        try {
+          host = new URL(part.href).hostname.replace(/^www\./, '');
+        } catch {
+          // linkHref() made it: a URL already
+        }
+        l = { href: part.href, text: part.text, host, posts: [] };
+        by.set(part.href, l);
+      }
+      if (!l.posts.includes(p.no)) l.posts.push(p.no);
+    }
+  }
+  return [...by.values()];
+}
+
+/** The links whose address has `query` in it (case ignored). */
+export function matchLinks(list, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  return q ? list.filter((l) => l.href.toLowerCase().includes(q)) : list;
 }

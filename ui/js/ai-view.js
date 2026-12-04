@@ -6,17 +6,22 @@
 
 import { h, icon, clear } from './dom.js';
 import * as A from './ai-model.js';
-import { buildMessages, scopeText } from './ai-prompt.js';
+import { buildMessages, scopeText, SUMMARY_TASK } from './ai-prompt.js';
 import { currentLang } from './i18n.js';
 import { log } from './log.js';
 import { errorKind } from './log-model.js';
 
 let seq = 0;
 
-/** A pane's conversation: { turns, scope, draft }. */
+/** A pane's conversation: { turns, scope, draft, pending }. `pending`:
+ *  { kind: 'summary', board, no }, a summary asked for from a thread's bar,
+ *  started when the pane is drawn beside that thread. */
 export function newAsk() {
-  return { turns: [], scope: 'thread', draft: '' };
+  return { turns: [], scope: 'thread', draft: '', pending: null };
 }
+
+/** What the person sees as the question of a summary. */
+export const SUMMARY_LABEL = 'Summarise this thread';
 
 const busy = (ask) => ask.turns.some((t) => t.status === 'streaming');
 
@@ -59,6 +64,14 @@ export function askView(o) {
     );
   }
 
+  // Summarise from a thread's bar: once this pane reads that thread
+  const p = ask.pending;
+  if (p?.kind === 'summary' && thread && thread.board === p.board && thread.no === p.no && !busy(ask)) {
+    ask.pending = null;
+    ask.scope = 'thread';
+    queueMicrotask(() => askQuestion(o, SUMMARY_LABEL, { mode: 'summary' }));
+  }
+
   const list = h('ol', { class: 'ask__turns', 'aria-label': 'Questions and answers' }, ask.turns.map((t, i) => turnEl(t, i, o)));
   const box = h('textarea', {
     class: 'input ask__input',
@@ -79,11 +92,11 @@ export function askView(o) {
   });
   box.value = ask.draft;
 
-  function send(text = box.value) {
+  function send(text = box.value, mode = 'search') {
     const question = String(text).trim();
     if (!question || busy(ask)) return;
     ask.draft = '';
-    askQuestion(o, question);
+    askQuestion(o, question, { mode });
   }
 
   const streaming = busy(ask);
@@ -124,8 +137,8 @@ export function askView(o) {
         h(
           'div',
           { class: 'ask__chips' },
-          (scope === 'thread' ? ['Summarise this thread', 'What are the main points of disagreement?', 'Which posts link to sources?'] : ['Which threads are about Linux?', 'What are people recommending?', 'Summarise what is open']).map((q, i) =>
-            h('button', { type: 'button', class: 'chip', 'data-key': `${k}ask-suggest-${i}`, onclick: () => send(q), text: q }),
+          (scope === 'thread' ? [SUMMARY_LABEL, 'What are the main points of disagreement?', 'Which posts link to sources?'] : ['Which threads are about Linux?', 'What are people recommending?', 'Summarise what is open']).map((q, i) =>
+            h('button', { type: 'button', class: 'chip', 'data-key': `${k}ask-suggest-${i}`, onclick: () => send(q, q === SUMMARY_LABEL && scope === 'thread' ? 'summary' : 'search'), text: q }),
           ),
         ),
       );
@@ -196,11 +209,16 @@ function scopeLabel(o) {
   return scopeText(effectiveScope(o) === 'thread' ? o.thread : null);
 }
 
-function askQuestion(o, question) {
+/** Asks the model. `mode`: 'search' (the posts that match the question)
+ *  or 'summary' (this thread: its OP and a sample across it, ai-model.js
+ *  summaryPick; the model gets SUMMARY_TASK). */
+function askQuestion(o, question, { mode = 'search' } = {}) {
   const { ask, ai } = o;
+  const summary = mode === 'summary' && effectiveScope(o) === 'thread';
   const docs = A.corpus(o.sources(effectiveScope(o)));
-  const hits = A.search(docs, question, { limit: 80 });
-  const chosen = A.fit(hits, docs, A.AI_REACH[ai.reach] || A.AI_REACH.normal);
+  const budget = A.AI_REACH[ai.reach] || A.AI_REACH.normal;
+  const hits = summary ? [] : A.search(docs, question, { limit: 80 });
+  const chosen = summary ? A.summaryPick(docs, budget) : A.fit(hits, docs, budget);
   const history = ask.turns.filter((t) => t.status === 'done' && t.answer).map((t) => ({ question: t.question, answer: t.answer }));
   const turn = {
     id: `ask-${Date.now()}-${++seq}`,
@@ -224,7 +242,7 @@ function askQuestion(o, question) {
     o.redraw();
     return;
   }
-  const messages = buildMessages({ question, posts: chosen.posts, scope: scopeLabel(o), history, lang: currentLang() });
+  const messages = buildMessages({ question: summary ? SUMMARY_TASK : question, posts: chosen.posts, scope: scopeLabel(o), history: summary ? [] : history, lang: currentLang(), sample: summary });
   const numCtx = A.AI_CTX[ai.reach] || A.AI_CTX.normal;
   // what the question reads and how big it is: counts and sizes, the
   // model's name, never the question, the posts or the answer
@@ -234,6 +252,7 @@ function askQuestion(o, question) {
     port: Number(ai.port) || 0,
     model: String(ai.model || ''),
     scope,
+    mode: summary ? 'summary' : 'search',
     reach: String(ai.reach || 'normal'),
     loaded: docs.length,
     matched: hits.length,

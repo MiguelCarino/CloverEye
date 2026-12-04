@@ -385,10 +385,20 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       thumbUrl: (board, post) => (post.tim ? `${MEDIA_BASE}/${board}/${post.tim}s.jpg` : null),
       flag: (board, post) => postFlag(board, post, true),
       mediaUrl: (board, post) => (post.tim && post.ext ? `${MEDIA_BASE}/${board}/${post.tim}${post.ext}` : null),
-      // Native notifications arrive with the tray in C2; until then the
-      // switch is stored and the OS is asked when the feature lands.
+      // Desktop notifications (tauri-plugin-notification): Notify filters'
+      // alerts, replies to your posts. On the desktop the system does not
+      // ask; 'granted' unless it is turned off for the app there.
       async requestNotificationPermission() {
-        return 'later';
+        try {
+          const r = String(await invoke('plugin:notification|request_permission'));
+          return r === 'granted' || r === 'denied' ? r : 'default';
+        } catch {
+          return 'unsupported';
+        }
+      },
+      /** One desktop notification: { title, body }. Plain text. */
+      async notify({ title, body }) {
+        await invoke('plugin:notification|notify', { options: { title: String(title || 'CloverEye'), body: String(body || '') } });
       },
       async openExternal(url) {
         await invoke('plugin:opener|open_url', { url });
@@ -905,6 +915,20 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
     // no outside requests in the preview: the flag shows as its code
     flag: (board, post) => postFlag(board, post, false),
     mediaUrl: (_board, post) => (post.tim ? MOCK_THUMBS[Number(post.tim) % MOCK_THUMBS.length] : null),
+    /** The preview's notifications: the browser's own, when allowed; each
+     *  is also kept in globalThis.__clovereyeNotified (tests read it). */
+    async notify({ title, body }) {
+      const list = (globalThis.__clovereyeNotified ||= []);
+      list.push({ title: String(title || ''), body: String(body || '') });
+      const N = globalThis.Notification;
+      if (N && N.permission === 'granted') {
+        try {
+          new N(String(title || 'CloverEye'), { body: String(body || '') });
+        } catch {
+          // a browser that wants a service worker for it: the list is enough
+        }
+      }
+    },
     async requestNotificationPermission() {
       if (mock.notify) return mock.notify;
       const N = globalThis.Notification;

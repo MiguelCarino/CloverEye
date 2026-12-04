@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Every CloverEye window (main and the extra ones, w-*): the app commands the UI calls, settings events, window controls for the custom title bar (and its title, for the task bar), and opening the site's rules page, the reverse image search sites and the thread archives in the system browser; links in posts open there too, through open_link (http and https only). The hidden post helper is not in this list; it has its own capability with one command. The embed player's own view (embed.rs) is not a Tauri webview and has no IPC at all; the embed-* commands only let a window's page place its player.",
+  "description": "Every CloverEye window (main and the extra ones, w-*): the app commands the UI calls, settings events, window controls for the custom title bar (and its title, for the task bar), desktop notifications (Notify filters' alerts, replies to your posts), and opening the site's rules page, the reverse image search sites and the thread archives in the system browser; links in posts open there too, through open_link (http and https only). The hidden post helper is not in this list; it has its own capability with one command. The embed player's own view (embed.rs) is not a Tauri webview and has no IPC at all; the embed-* commands only let a window's page place its player.",
   "windows": [
     "main",
     "w-*"
@@ -55,6 +55,9 @@
     "core:window:allow-close",
     "core:window:allow-set-title",
     "core:window:allow-start-dragging",
+    "notification:allow-notify",
+    "notification:allow-request-permission",
+    "notification:allow-is-permission-granted",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

@@ -136,3 +136,16 @@ test('localTime keeps one formatter per language and time zone, with the same te
   assert.equal(D.localTime(T, 'ja', 'Asia/Tokyo'), new Date(T * 1000).toLocaleString('ja', { ...opts, timeZone: 'Asia/Tokyo' }), 'another language and zone: its own');
   assert.ok(D.localTime(T, 'en-GB', 'Not/AZone'), 'a bad time zone falls back instead of throwing');
 });
+
+test('videoProblem: why a video can not play, with the package to install on Linux', async () => {
+  const { videoProblem } = await import('../ui/js/display-model.js');
+  assert.equal(videoProblem(1, '.webm'), null, 'stopped on purpose');
+  assert.match(videoProblem(2, '.webm').text, /connection failed/);
+  const off = videoProblem(4, '.mp4');
+  assert.match(off.text, /decoder/);
+  assert.equal(off.hint, '', 'no package names off Linux');
+  assert.match(videoProblem(4, '.mp4', { linux: true }).hint, /gstreamer1-plugin-openh264/);
+  assert.match(videoProblem(3, 'MP4', { linux: true }).hint, /OpenH264/);
+  assert.match(videoProblem(4, '.webm', { linux: true }).hint, /AV1/);
+  assert.match(videoProblem(0, '', { linux: true }).text, /Can’t play/);
+});

@@ -7608,3 +7608,267 @@ dialog.tag-dialog--hide {
   padding: 0 var(--space-2);
   min-width: var(--control-h);
 }
+
+/* ---------------------------------------------- alerts (alerts-view.js) */
+
+.pill--notify {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.filter-form__thread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.alerts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.alerts__watching {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.alerts__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.alerts__open {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.alerts__open:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.alerts__item--unread .alerts__open {
+  border-color: var(--accent-line);
+}
+
+.alerts__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.alerts__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.alerts__when {
+  margin-inline-start: auto;
+  color: var(--text-faint);
+}
+
+.alerts__text {
+  overflow-wrap: anywhere;
+}
+
+.alerts__filter {
+  font-size: var(--fs-sm);
+  color: var(--text-faint);
+}
+
+/* ------------------------------------- a thread's links (browse.js linksPanel) */
+
+.links-panel {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 var(--space-3) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  min-width: 0;
+  max-height: min(50vh, 420px);
+  overflow: auto;
+}
+
+.links-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.links-panel__search {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 280px;
+}
+
+.links-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.links-panel__item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.links-panel__link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.links-panel__link:hover .links-panel__href {
+  text-decoration: underline;
+}
+
+.links-panel__link .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  align-self: center;
+}
+
+.links-panel__host {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.links-panel__href {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.links-panel__posts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+  color: var(--text-faint);
+}
+
+.links-panel__post {
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--quotelink-bg);
+  color: var(--quotelink);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.links-panel__post:hover {
+  text-decoration: underline;
+}
+
+/* ---------------------------- a video that can't play (media.js videoFailBox) */
+
+.video-fail {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.video-fail__poster {
+  grid-area: 1 / 1;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-height: 120px;
+  object-fit: contain;
+  opacity: 0.45;
+}
+
+.video-fail__text {
+  grid-area: 1 / 1;
+  align-self: end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  justify-items: start;
+  padding: var(--space-2) var(--space-3);
+  background: color-mix(in srgb, var(--bg-sunken) 94%, transparent);
+  font-size: var(--fs-sm);
+}
+
+.video-fail__why {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text);
+}
+
+.video-fail__why .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+/* a post's file line keeps its spans on one line (.post__file span): not here */
+.video-fail__why span {
+  min-width: 0;
+  white-space: normal;
+}
+
+.video-fail__hint {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* the hover preview's box is sized to the file: fill it */
+.hover-preview .video-fail--hover {
+  width: 100%;
+  height: 100%;
+}
+
+/* a set width: sized by its content, the thumbnail's own width would win */
+.post__media.video-fail {
+  width: min(100%, 640px);
+}
+
+.video-fail--gallery {
+  width: min(90vw, 720px);
+}
