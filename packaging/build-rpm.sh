@@ -14,6 +14,9 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/clovereye/packaging}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/src-tauri/Cargo.toml" | head -1)
+# A testing build (0.1.5+testing.20261204.38, packaging/set-version.py) is 0.1.5~testing… inside the RPM:
+# rpm sorts "+" after 0.1.5 itself, "~" before it, so dnf still upgrades to the release. The file keeps "+".
+rpm_version=$(printf '%s' "$version" | tr '+' '~')
 dist=$(rpm --eval '%{?dist}')
 [ -n "$dist" ] || { echo "rpm has no %dist here; run this on Fedora" >&2; exit 1; }
 
@@ -35,10 +38,10 @@ cp "$icons/icon.png" "$stage/icon-512.png"
 
 mkdir -p "$out"
 rpmbuild -bb "$repo/packaging/clovereye.spec" \
-    --define "ce_version $version" \
+    --define "ce_version $rpm_version" \
     --define "_sourcedir $stage" \
     --define "_topdir $stage/rpmbuild" \
     --define "_rpmdir $out" \
-    --define "_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm" \
+    --define "_build_name_fmt %%{NAME}-$version-%%{RELEASE}.%%{ARCH}.rpm" \
     >"$stage/rpmbuild.log" 2>&1 || { cat "$stage/rpmbuild.log" >&2; exit 1; }
 echo "$out/clovereye-$version-1$dist.$(rpm --eval '%{_arch}').rpm"
