@@ -70,6 +70,16 @@ cd "$build/src-tauri"
 CARGO_BUILD_JOBS=${JOBS:-4} cargo tauri build --bundles deb -- --locked
 deb=$OUT/clovereye_${VERSION}_$(dpkg --print-architecture).deb
 cp target/release/bundle/deb/*.deb "$deb"
+# A testing build (0.1.5+testing.20261204.38) is 0.1.5~testing… inside the package: dpkg sorts "+" after
+# 0.1.5 itself, "~" before it, so apt still upgrades to the release. The file keeps "+".
+case $VERSION in
+  *+*)
+    pkg=$(mktemp -d)
+    dpkg-deb -R "$deb" "$pkg"
+    sed -i "s/^Version: .*/Version: $(printf '%s' "$VERSION" | tr '+' '~')/" "$pkg/DEBIAN/control"
+    dpkg-deb -b --root-owner-group "$pkg" "$deb" >/dev/null
+    rm -rf "$pkg" ;;
+esac
 echo "--- control"
 dpkg-deb -f "$deb"
 echo "--- files"

@@ -8,8 +8,9 @@
 #
 # The same jobs make the testing builds of main: every night when main has commits since the last one, and
 # whenever Run workflow is started without a tag (git/ci run CloverEye release.yml). Each is a Forgejo
-# pre-release, testing-<date>.<run>, version 0.1.5+testing.20261127.12 (the newest tag's version, then
-# +testing.<UTC date>.<run>: semver build metadata); the newest five are kept. The plan job decides which
+# pre-release, testing-<date>.<run>, version 0.1.5+testing.20261127.12 (src-tauri/Cargo.toml's version, the
+# one main is heading for, or the newest v1.2.3 tag's when that is newer; then +testing.<UTC date>.<run>:
+# semver build metadata; inside the RPM and .deb, 0.1.5~testing…, which they sort before 0.1.5); the newest five are kept. The plan job decides which
 # (ci/release-upload, mode plan) and makes the release; the others check out its tag and stamp its version
 # into their own checkout (packaging/set-version.py: Cargo.toml, Cargo.lock, tauri.conf.json), never
 # committed. Testing builds have only this workflow's files: no MSI (GitHub builds it from published v* tags
@@ -82,6 +83,9 @@ jobs:
           mode: plan
           tag: ${{ github.event.inputs.tag }}
           name: CloverEye
+          # Testing builds are the version main is heading for (0.1.5+testing.<date>.<run>), not the newest
+          # v1.2.3 tag's; the RPM and .deb write it 0.1.5~testing…, which sorts before the release.
+          version-file: src-tauri/Cargo.toml
 
   windows:
     needs: plan
