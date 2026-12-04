@@ -13,7 +13,7 @@
 # (ci/release-upload, mode plan) and makes the release; the others check out its tag and stamp its version
 # into their own checkout (packaging/set-version.py: Cargo.toml, Cargo.lock, tauri.conf.json), never
 # committed. Testing builds have only this workflow's files: no MSI (GitHub builds it from published v* tags
-# only; testing tags never go to GitHub, publish.yml takes only v* tags) and no Linux packages (below).
+# only; testing tags never go to GitHub, publish.yml takes only v* tags) and no arm64 Linux packages (below).
 # Every job also attaches SHA256SUMS-<job>.sig: its files' hashes, the version and the channel (testing,
 # release or prerelease), signed with Carino's build key (the org secret CARINO_BUILD_KEY).
 #
@@ -21,14 +21,19 @@
 #            night). Makes the release.
 #   windows: the Beelink's runner (docker), packaging/build-windows.sh as in windows.yml: the NSIS
 #            installers for x64 and ARM64, cross-built with cargo-xwin. No MSI: WiX runs only on Windows.
+#   fedora:  the Beelink, in Fedora 44 and 45 containers: the x86_64 RPM for each (build-in-container.sh).
+#   deb:     the Beelink, in Ubuntu 22.04: the amd64 .deb (build-deb.sh).
+#   appimage: the Beelink, in Ubuntu 22.04: the x86_64 AppImage and its Corresponding Source tar
+#            (build-appimage.sh).
+#            The Linux scripts start a container of that image themselves (podman), which a job can't; the
+#            job already is one, so each runs with --here: the same steps, in the job's own container.
 #   macos:   the Mac's runner (git/mac-runner in carino/beelink), the README's "4. macOS": the Apple
 #            silicon dmg and, cross-built on the same Mac, the Intel one. While the Mac sleeps this job
-#            waits for it; the Windows files are attached already.
+#            waits for it; the Linux and Windows files are attached already.
 #
-# Not built here: the Linux packages (RPMs, .deb, AppImage and its sources tar). Their scripts run
-# themselves in podman containers (packaging/build-*.sh), which the Beelink's unprivileged job containers
-# cannot start; build them by hand as the README says and attach them to this release before publishing.
-# Nor the release's SHA256SUMS over every file, which needs all of them.
+# Not built here: the aarch64 RPMs and the arm64 .deb (no arm64 Linux runner: build them by hand on an
+# Apple silicon Mac as the README says, PLATFORM=linux/arm64, and attach them to the release before
+# publishing). Nor the release's SHA256SUMS over every file, which needs all of them.
 #
 # The tag must be the version in src-tauri/Cargo.toml (v0.1.6, or v0.1.6-rc1 for a pre-release of it):
 # the scripts name the files from Cargo.toml. Run workflow rebuilds an existing tag's release, from that tag,
@@ -120,6 +125,184 @@ jobs:
           sign-key: ${{ secrets.CARINO_BUILD_KEY }}
           files: |
             out/*-setup.exe
+
+  # Linux, x86_64: each package's own script with --here. The script would start a container of this image
+  # (podman), which a job can't; the job already is one, so the script runs its steps in it directly.
+  fedora:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['44', '45']
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+    runs-on: docker
+    container:
+      image: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
+    timeout-minutes: 120
+    steps:
+      - name: Git and Python
+        run: dnf -y -q install git-core python3 >/dev/null
+      # No actions/checkout: it needs Node, which these images lack (Ubuntu 22.04's is too old). The tag's
+      # source goes to src/ and the packages to out/, outside it: the AppImage's sources tar copies src/ whole.
+      - name: The tag's source, in src/
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q src
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -C src -c "http.extraheader=Authorization: basic $auth" fetch -q --depth 1 "$SERVER/$REPO" "+refs/tags/$TAG:refs/tags/$TAG"
+          git -C src checkout -q "$TAG"
+
+      # A testing build stamps its version into this checkout (never committed); a tag must be Cargo.toml's.
+      - name: The version
+        shell: bash
+        working-directory: src
+        run: |
+          set -euo pipefail
+          [ "$CHANNEL" != testing ] || python3 packaging/set-version.py "$VERSION"
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          case "$VERSION" in
+            "$v"|"$v"-*) echo "building $v for $TAG" ;;
+            *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
+          esac
+
+      - name: The RPM for Fedora ${{ matrix.fedora }}
+        run: JOBS=$(nproc) src/packaging/build-in-container.sh --here ${{ matrix.fedora }} out
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          part: fedora${{ matrix.fedora }}
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
+          files: |
+            out/*.rpm
+
+  # Ubuntu 22.04+ and Debian 12+: depends on the system's WebKitGTK.
+  deb:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+    runs-on: docker
+    container:
+      image: docker.io/library/ubuntu:22.04
+    timeout-minutes: 120
+    steps:
+      - name: Git and Python
+        run: |
+          apt-get update -qq >/dev/null
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates python3 >/dev/null
+      # No actions/checkout: it needs Node, which these images lack (Ubuntu 22.04's is too old). The tag's
+      # source goes to src/ and the packages to out/, outside it: the AppImage's sources tar copies src/ whole.
+      - name: The tag's source, in src/
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q src
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -C src -c "http.extraheader=Authorization: basic $auth" fetch -q --depth 1 "$SERVER/$REPO" "+refs/tags/$TAG:refs/tags/$TAG"
+          git -C src checkout -q "$TAG"
+
+      # A testing build stamps its version into this checkout (never committed); a tag must be Cargo.toml's.
+      - name: The version
+        shell: bash
+        working-directory: src
+        run: |
+          set -euo pipefail
+          [ "$CHANNEL" != testing ] || python3 packaging/set-version.py "$VERSION"
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          case "$VERSION" in
+            "$v"|"$v"-*) echo "building $v for $TAG" ;;
+            *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
+          esac
+
+      - name: The .deb
+        run: JOBS=$(nproc) src/packaging/build-deb.sh --here out
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          part: deb
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
+          files: |
+            out/*.deb
+
+  # Other Linux: the AppImage bundles WebKitGTK and GStreamer, so its Corresponding Source goes with it.
+  appimage:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+    runs-on: docker
+    container:
+      image: docker.io/library/ubuntu:22.04
+    timeout-minutes: 180
+    steps:
+      - name: Git and Python
+        run: |
+          apt-get update -qq >/dev/null
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git ca-certificates python3 >/dev/null
+      # No actions/checkout: it needs Node, which these images lack (Ubuntu 22.04's is too old). The tag's
+      # source goes to src/ and the packages to out/, outside it: the AppImage's sources tar copies src/ whole.
+      - name: The tag's source, in src/
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q src
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -C src -c "http.extraheader=Authorization: basic $auth" fetch -q --depth 1 "$SERVER/$REPO" "+refs/tags/$TAG:refs/tags/$TAG"
+          git -C src checkout -q "$TAG"
+
+      # A testing build stamps its version into this checkout (never committed); a tag must be Cargo.toml's.
+      - name: The version
+        shell: bash
+        working-directory: src
+        run: |
+          set -euo pipefail
+          [ "$CHANNEL" != testing ] || python3 packaging/set-version.py "$VERSION"
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          case "$VERSION" in
+            "$v"|"$v"-*) echo "building $v for $TAG" ;;
+            *) echo "::error::tag $TAG is not src-tauri/Cargo.toml's version $v"; exit 1 ;;
+          esac
+
+      - name: The AppImage and its sources tar
+        run: JOBS=$(nproc) src/packaging/build-appimage.sh --here out
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          part: appimage
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
+          files: |
+            out/*.AppImage
+            out/*-appimage-sources.tar
 
   # Rust from rustup, not Homebrew: Homebrew's has no standard library for x86_64-apple-darwin (README).
   # rustup and the Tauri CLI live in ~/Library/Caches/carino-ci, made on the first run and reused; nothing

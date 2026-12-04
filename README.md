@@ -88,7 +88,7 @@ and install what they need there.
 
 | | Build | Run |
 |---|---|---|
-| **Linux** | Rust, a C compiler, pkg-config, WebKitGTK 4.1, GTK 3, libsoup 3, librsvg; `rpm-build` for the host's own RPM; podman for the other RPMs, the `.deb` and the AppImage (Ubuntu 22.04 containers). Built by hand, not in CI | the RPM and `.deb` pull in WebKitGTK; the AppImage carries its own and needs glibc 2.35+. ffmpeg only for Clip |
+| **Linux** | Rust, a C compiler, pkg-config, WebKitGTK 4.1, GTK 3, libsoup 3, librsvg; `rpm-build` for the host's own RPM; podman for the other RPMs, the `.deb` and the AppImage (Ubuntu 22.04 containers). The x86_64 packages are built on the Beelink by Forgejo's `release.yml`; arm64 ones by hand | the RPM and `.deb` pull in WebKitGTK; the AppImage carries its own and needs glibc 2.35+. ffmpeg only for Clip |
 | **macOS** | Apple's command line tools, Rust from rustup (Homebrew's `rust` has no Intel standard library), the Tauri CLI. One Apple silicon Mac builds both dmgs (Forgejo's Mac runner) | macOS 10.13+, nothing else (the system WebKit). ffmpeg only for Clip |
 | **Windows** | the NSIS installers (x64, ARM64) are cross-built on Linux with cargo-xwin (`packaging/build-windows.sh`: Debian 13 / Ubuntu 24.04+, or podman anywhere else); the x64 MSI is built natively on GitHub's `windows-latest` (WiX runs only on Windows) | WebView2, which both installers add if it is missing. ffmpeg only for Clip |
 
@@ -253,9 +253,9 @@ and each GitHub release carries a `SHA256SUMS` covering all of them.
 | Platform | Where it is built | Command | Release file |
 |---|---|---|---|
 | Fedora (host release) | a Fedora machine | `packaging/build-rpm.sh` | `clovereye-<v>-1.fc<N>.<arch>.rpm` |
-| Fedora (other release or arch) | Linux or a Mac with podman | `packaging/build-in-container.sh <N>` | `clovereye-<v>-1.fc<N>.<arch>.rpm` (x86_64, aarch64) |
-| Ubuntu 22.04+ / Debian 12+ | Linux or a Mac with podman | `packaging/build-deb.sh` | `clovereye_<v>_<arch>.deb` (amd64, arm64) |
-| Other Linux | Linux or a Mac with podman | `packaging/build-appimage.sh` | `CloverEye-<v>-x86_64.AppImage` + `CloverEye-<v>-appimage-sources.tar` |
+| Fedora (other release or arch) | Linux or a Mac with podman; x86_64 for 44 and 45 by Forgejo's `release.yml` | `packaging/build-in-container.sh <N>` | `clovereye-<v>-1.fc<N>.<arch>.rpm` (x86_64, aarch64) |
+| Ubuntu 22.04+ / Debian 12+ | Linux or a Mac with podman; amd64 by Forgejo's `release.yml` | `packaging/build-deb.sh` | `clovereye_<v>_<arch>.deb` (amd64, arm64) |
+| Other Linux | Linux or a Mac with podman; by Forgejo's `release.yml` | `packaging/build-appimage.sh` | `CloverEye-<v>-x86_64.AppImage` + `CloverEye-<v>-appimage-sources.tar` |
 | Windows (NSIS) | Linux, cross-built (Forgejo's `release.yml`) | `packaging/build-windows.sh` | `CloverEye-<v>-x64-setup.exe`, `CloverEye-<v>-arm64-setup.exe` |
 | Windows (MSI) | GitHub Actions (`windows.yml`), natively | push a `v*` tag, or run it by hand | `CloverEye-<v>-x64.msi` |
 | macOS (Apple silicon) | a Mac | `cargo tauri build --bundles app,dmg` | `CloverEye-<v>-aarch64.dmg` |
@@ -315,6 +315,17 @@ included), so build from a clean checkout of the release commit. The `.deb`
 and the AppImage link against Ubuntu 22.04, so they run on glibc 2.35 and
 newer. The AppImage's sources tar is its Corresponding Source and ships with
 every AppImage; `--no-sources` is for quick local rebuilds only.
+
+A `v*` tag pushed to Forgejo, and every testing build, makes the x86_64
+packages on the Beelink and attaches them to the release
+(`.forgejo/workflows/release.yml`): the Fedora 44 and 45 RPMs, the amd64
+`.deb`, and the AppImage with its sources tar. A job there already is a
+Fedora or Ubuntu 22.04 container and cannot start podman, so it runs each
+script with `--here`: the same steps, in its own container, as root. `--here`
+installs packages with dnf or apt, so it refuses to run anywhere but as root
+in the right release; never use it on your own computer. The aarch64 RPMs and
+the arm64 `.deb` are still built by hand on an Apple silicon Mac (above) and
+attached to the Forgejo release before publishing.
 
 ### 3. Windows
 

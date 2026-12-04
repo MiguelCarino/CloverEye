@@ -7,8 +7,11 @@
 # it depends on the system's own WebKitGTK, GTK 3 and GStreamer (apt pulls
 # them in), so the source of those is the distribution's.
 #
-# Usage: packaging/build-deb.sh [out-dir]
+# Usage: packaging/build-deb.sh [--here] [out-dir]
 #   out-dir defaults to $XDG_CACHE_HOME/clovereye/packaging (never the repo).
+#   --here runs the container's steps right here, in an Ubuntu 22.04 that is
+#   already a throwaway container (the release workflow's job, as root): it
+#   installs packages with apt, so never on a computer of your own.
 #
 # Output: clovereye_<version>_<arch>.deb (amd64, arm64)
 #
@@ -21,10 +24,12 @@
 # for arm64, the same names ending in -arm64, since the binaries differ).
 set -euo pipefail
 
+here=0
+if [ "${1:-}" = --here ]; then here=1; shift; fi
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-${XDG_CACHE_HOME:-$HOME/.cache}/clovereye/packaging}
 mkdir -p "$out"
-command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+out=$(cd "$out" && pwd)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/src-tauri/Cargo.toml" | head -1)
 platform=${PLATFORM:-linux/amd64}
 case $platform in
@@ -33,11 +38,21 @@ case $platform in
   *) echo "PLATFORM must be linux/amd64 or linux/arm64" >&2; exit 1 ;;
 esac
 
-exec podman run --rm -i --security-opt label=disable --platform "$platform" \
-    -v "$repo:/src:ro" -v "$out:/out" \
-    -v "clovereye-appimage-cargo$vol:/root/.cargo" -v "clovereye-appimage-rustup$vol:/root/.rustup" \
-    -e JOBS -e VERSION="$version" \
-    docker.io/library/ubuntu:22.04 bash -s <<'EOF'
+steps() {   # the container's steps (stdin): here, or in a new Ubuntu 22.04 container
+  if [ "$here" = 1 ]; then
+    grep -qx 'VERSION_ID="22.04"' /etc/os-release && grep -qx 'ID=ubuntu' /etc/os-release && [ "$(id -u)" = 0 ] \
+      || { echo "--here runs only as root in an Ubuntu 22.04 container" >&2; exit 1; }
+    SRC=$repo OUT=$out VERSION=$version exec bash -s
+  fi
+  command -v podman >/dev/null || { echo "podman is not installed" >&2; exit 1; }
+  exec podman run --rm -i --security-opt label=disable --platform "$platform" \
+      -v "$repo:/src:ro" -v "$out:/out" \
+      -v "clovereye-appimage-cargo$vol:/root/.cargo" -v "clovereye-appimage-rustup$vol:/root/.rustup" \
+      -e JOBS -e VERSION="$version" -e SRC=/src -e OUT=/out \
+      docker.io/library/ubuntu:22.04 bash -s
+}
+
+steps <<'EOF'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive PATH=/root/.cargo/bin:$PATH
 apt-get update -qq >/dev/null
@@ -49,10 +64,11 @@ if ! command -v cargo >/dev/null; then
   curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain stable
 fi
 command -v cargo-tauri >/dev/null || cargo install -q tauri-cli --version '^2' --locked
-mkdir /build && cd /src && tar --exclude=./target --exclude=./src-tauri/target --exclude=./.git -cf - . | tar -C /build -xf -
-cd /build/src-tauri
+build=$(mktemp -d)
+(cd "$SRC" && tar --exclude=./target --exclude=./src-tauri/target --exclude=./.git -cf - .) | tar -C "$build" -xf -
+cd "$build/src-tauri"
 CARGO_BUILD_JOBS=${JOBS:-4} cargo tauri build --bundles deb -- --locked
-deb=/out/clovereye_${VERSION}_$(dpkg --print-architecture).deb
+deb=$OUT/clovereye_${VERSION}_$(dpkg --print-architecture).deb
 cp target/release/bundle/deb/*.deb "$deb"
 echo "--- control"
 dpkg-deb -f "$deb"
