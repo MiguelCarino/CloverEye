@@ -13,16 +13,41 @@ import { STOP_WORDS, postBlock, estimateTokens } from './ai-prompt.js';
 
 export { estimateTokens };
 
-/** Model servers CloverEye looks for on this computer, by kind. */
-export const AI_KINDS = Object.freeze(['ollama', 'lmstudio', 'llamacpp', 'jan', 'custom']);
-export const AI_KIND_LABELS = Object.freeze({ ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp', jan: 'Jan', custom: 'Other local server' });
+/** Model servers CloverEye looks for on this computer, by kind: llama.cpp's
+ *  server first (the one setup recommends), then the others it also knows. */
+export const AI_KINDS = Object.freeze(['llamacpp', 'ollama', 'lmstudio', 'jan', 'custom']);
+export const AI_KIND_LABELS = Object.freeze({ llamacpp: 'llama.cpp', ollama: 'Ollama', lmstudio: 'LM Studio', jan: 'Jan', custom: 'Other local server' });
+/** Where each kind listens unless told otherwise (src-tauri/src/ai.rs KNOWN). */
+export const AI_PORTS = Object.freeze({ llamacpp: 8080, ollama: 11434, lmstudio: 1234, jan: 1337 });
+
+/** The port to look at besides the usual ones: the chosen server's, when it
+ *  isn't where its kind usually listens (llama.cpp on 8090, say). */
+export const extraPort = (ai) => (Number.isInteger(ai?.port) && ai.port > 0 && AI_PORTS[ai.kind] !== ai.port ? ai.port : 0);
+
+/** How to get a model server running, for setup: install llama.cpp, then
+ *  start its server with a model from Hugging Face (it listens on 8080). */
+export const LLAMA_RUN = 'llama-server -hf bartowski/Meta-Llama-3.1-8B-Instruct-GGUF:Q4_K_M';
+/** A small model that sees pictures (library tags), with what it needs to. */
+export const LLAMA_VISION = 'llama-server -hf ggml-org/gemma-3-4b-it-GGUF';
+export const LLAMA_INSTALL = Object.freeze({ linux: 'sudo dnf install llama-cpp', mac: 'brew install llama.cpp', windows: 'winget install llama.cpp' });
+
+/** The computer's system, from navigator.platform first (WebKitGTK's user
+ *  agent says Mac on Linux), then the user agent. */
+export function osOf(platform = '', ua = '') {
+  for (const s of [String(platform), String(ua)]) {
+    if (/win/i.test(s)) return 'windows';
+    if (/linux|x11|freebsd/i.test(s)) return 'linux';
+    if (/mac|iphone|ipad/i.test(s)) return 'mac';
+  }
+  return 'linux';
+}
 
 /** How much of what is loaded one question may read: posts handed to the
  *  model, in tokens (estimateTokens), leaving room in AI_CTX for the rules,
  *  two earlier turns and a 1,024-token answer. */
 export const AI_REACH = Object.freeze({ short: 1800, normal: 4800, long: 12000 });
 export const AI_REACHES = Object.freeze(Object.keys(AI_REACH));
-/** Ollama's context (tokens) for each reach: room for the posts (≈3.5
+/** Ollama's context (tokens) for each reach (llama.cpp's server sets its own when it starts): room for the posts (≈3.5
  *  characters a token), the rules, earlier turns and the answer. Fixed per
  *  reach, since Ollama loads the model again whenever it changes. */
 export const AI_CTX = Object.freeze({ short: 4096, normal: 8192, long: 16384 });

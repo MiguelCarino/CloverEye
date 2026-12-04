@@ -73,7 +73,7 @@ const looksLikeText = (s) => {
   if (/^[\w-]+(\s[\w-]+)*$/.test(bare) && /-/.test(bare) && !/\s/.test(bare)) return false; // kebab-case
   if (/^[a-z]/.test(bare) && !/\s/.test(bare)) return false; // single lower-case words: keys
   if (/__|--|\[|\]|^\(|^\/|\.field__|, \.|^[a-z-]+(\s[a-z_-]+)+$/.test(bare) && !/\s[a-z]+\s/.test(bare.replace(/^[a-z-]+\s/, ''))) return false; // classes, selectors, paths
-  if (/^(brew|sudo|dnf|apt|noopener|ollama)\b/.test(bare)) return false; // commands
+  if (/^(brew|sudo|dnf|apt|winget|noopener|ollama|llama-server)\b/.test(bare)) return false; // commands
   if (/^[a-zA-Z-]+\(/.test(bare)) return false; // CSS values: translate(…), cubic-bezier(…)
   return true;
 };

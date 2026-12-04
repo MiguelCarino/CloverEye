@@ -4,8 +4,8 @@
 // Local only: every request goes to 127.0.0.1 on a port; the page never
 // hands over an address, so nothing here can reach another machine. Nothing
 // is installed or downloaded; CloverEye only looks for servers that are
-// already running (Ollama, LM Studio, llama.cpp's server, Jan) and lists
-// their models.
+// already running (llama.cpp's server first, then Ollama, LM Studio, Jan)
+// and lists their models.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 
 /// Where each kind of server listens by default.
-pub const KNOWN: [(&str, u16); 4] = [("ollama", 11434), ("lmstudio", 1234), ("llamacpp", 8080), ("jan", 1337)];
-const KINDS: [&str; 5] = ["ollama", "lmstudio", "llamacpp", "jan", "custom"];
+pub const KNOWN: [(&str, u16); 4] = [("llamacpp", 8080), ("ollama", 11434), ("lmstudio", 1234), ("jan", 1337)];
+const KINDS: [&str; 5] = ["llamacpp", "ollama", "lmstudio", "jan", "custom"];
 /// The question and posts sent at once (ai-model.js keeps it far below).
 const MAX_REQUEST_BYTES: usize = 512 * 1024;
 /// The longest answer (tokens): a model stuck repeating itself stops here.
@@ -41,7 +41,7 @@ fn base(port: u16) -> String {
 /// there the way a model server does.
 #[cfg(test)]
 fn models_at(kind: &str, port: u16) -> Option<Vec<String>> {
-    probe(kind, port).ok().map(|list| list.into_iter().map(|(name, _)| name).collect())
+    probe(kind, port).ok().map(|f| f.models.into_iter().map(|(name, _)| name).collect())
 }
 
 /// Why a probe found no model server, in a few words (for the log).
@@ -56,22 +56,45 @@ fn why_not(e: ureq::Error) -> String {
     }
 }
 
-/// The models a server on `port` offers, each with its size in bytes when
-/// the server says (Ollama does), or why there is no model server there.
-fn probe(kind: &str, port: u16) -> Result<Vec<(String, Option<u64>)>, String> {
+/// What a probe found: the models (each with its size in bytes when the
+/// server says: Ollama does), whether it is llama.cpp's server (its models
+/// are "owned_by": "llamacpp"), and the models the server says see pictures
+/// (llama.cpp: "input_modalities" with "image").
+#[derive(Debug, Default, PartialEq)]
+struct Found {
+    models: Vec<(String, Option<u64>)>,
+    llamacpp: bool,
+    vision: Vec<String>,
+}
+
+/// The models a server on `port` offers, or why there is no model server
+/// there.
+fn probe(kind: &str, port: u16) -> Result<Found, String> {
     let a = agent(Duration::from_millis(1500));
     let not_a_list = "answered, but not with a model list";
     if kind == "ollama" {
         if let Ok(r) = a.get(&format!("{}/api/tags", base(port))).call() {
             let v: Value = r.into_string().ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or(not_a_list)?;
             let list = v.get("models").and_then(Value::as_array).ok_or(not_a_list)?;
-            return Ok(list.iter().filter_map(|m| Some((m.get("name").and_then(Value::as_str)?.to_string(), m.get("size").and_then(Value::as_u64)))).collect());
+            let models = list.iter().filter_map(|m| Some((m.get("name").and_then(Value::as_str)?.to_string(), m.get("size").and_then(Value::as_u64)))).collect();
+            return Ok(Found { models, ..Found::default() });
         }
     }
     let r = a.get(&format!("{}/v1/models", base(port))).call().map_err(why_not)?;
     let v: Value = r.into_string().ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or(not_a_list)?;
     let list = v.get("data").and_then(Value::as_array).ok_or(not_a_list)?;
-    Ok(list.iter().filter_map(|m| m.get("id").and_then(Value::as_str).map(|id| (id.to_string(), None))).take(200).collect())
+    let mut found = Found::default();
+    for m in list.iter().take(200) {
+        let Some(id) = m.get("id").and_then(Value::as_str) else { continue };
+        if m.get("owned_by").and_then(Value::as_str) == Some("llamacpp") {
+            found.llamacpp = true;
+        }
+        if m.pointer("/architecture/input_modalities").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == "image")) {
+            found.vision.push(id.to_string());
+        }
+        found.models.push((id.to_string(), None));
+    }
+    Ok(found)
 }
 
 /// Memory and graphics memory, in GB, for setup's recommendation.
@@ -261,10 +284,14 @@ pub async fn ai_detect(port: Option<u16>) -> Result<Value, String> {
                         let t = std::time::Instant::now();
                         let got = probe(kind, *port);
                         match &got {
-                            Ok(list) => log_debug!("ai", "probe: model server found", kind = kind, port = port, models = list.len(), list = model_list(list), ms = crate::diag::ms(t)),
+                            Ok(f) => log_debug!("ai", "probe: model server found", kind = kind, port = port, llamacpp = f.llamacpp, models = f.models.len(), list = model_list(&f.models), vision = f.vision.len(), ms = crate::diag::ms(t)),
                             Err(why) => log_debug!("ai", "probe: no model server", kind = kind, port = port, why = why, ms = crate::diag::ms(t)),
                         }
-                        got.ok().map(|list| json!({ "kind": kind, "port": port, "models": list.into_iter().map(|(n, _)| n).collect::<Vec<_>>() }))
+                        // llama.cpp's server on another port is llama.cpp all the same
+                        got.ok().map(|f| {
+                            let kind = if *kind == "custom" && f.llamacpp { "llamacpp" } else { kind };
+                            json!({ "kind": kind, "port": port, "models": f.models.into_iter().map(|(n, _)| n).collect::<Vec<_>>(), "vision": f.vision })
+                        })
                     })
                 })
                 .collect();
@@ -687,17 +714,48 @@ fn same_model(a: &str, b: &str) -> bool {
     full(a) == full(b)
 }
 
-/// The models Ollama holds in memory now (/api/ps): name, GB in all and GB
-/// on the graphics card. Other servers do not say, so None.
+fn request_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, r) => status_error(code, &r.into_string().unwrap_or_default()),
+        ureq::Error::Transport(t) => format!("connection refused or failed: {t}"),
+    }
+}
+
+/// The models llama.cpp's server holds in memory now. Only its router mode
+/// (started with --models-dir) can say: its /models gives each model's
+/// status. A server started with one model keeps it until it stops: None.
+fn llamacpp_loaded(port: u16) -> Result<Option<Vec<Value>>, String> {
+    let t0 = std::time::Instant::now();
+    let r = match agent(Duration::from_secs(3)).get(&format!("{}/models", base(port))).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => return Ok(None),
+        Err(e) => return Err(request_error(e)),
+    };
+    let v: Value = serde_json::from_str(&r.into_string().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let list = v.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !list.iter().any(|m| m.get("status").is_some()) {
+        return Ok(None);
+    }
+    let loaded: Vec<Value> = list
+        .iter()
+        .filter(|m| m.pointer("/status/value").and_then(Value::as_str) == Some("loaded"))
+        .filter_map(|m| Some(json!({ "name": m.get("id").and_then(Value::as_str)? })))
+        .collect();
+    log_debug!("ai", "models in memory", kind = "llamacpp", port = port, loaded = loaded.len(), ms = crate::diag::ms(t0));
+    Ok(Some(loaded))
+}
+
+/// The models the server holds in memory now: name, and for Ollama (/api/ps)
+/// GB in all and GB on the graphics card. None: this server cannot be asked.
 fn loaded_models(kind: &str, port: u16) -> Result<Option<Vec<Value>>, String> {
+    if kind == "llamacpp" {
+        return llamacpp_loaded(port);
+    }
     if kind != "ollama" {
         return Ok(None);
     }
     let t0 = std::time::Instant::now();
-    let r = agent(Duration::from_secs(3)).get(&format!("{}/api/ps", base(port))).call().map_err(|e| match e {
-        ureq::Error::Status(code, r) => status_error(code, &r.into_string().unwrap_or_default()),
-        ureq::Error::Transport(t) => format!("connection refused or failed: {t}"),
-    })?;
+    let r = agent(Duration::from_secs(3)).get(&format!("{}/api/ps", base(port))).call().map_err(request_error)?;
     let v: Value = serde_json::from_str(&r.into_string().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let list = v.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
     if crate::diag::detailed() {
@@ -725,7 +783,8 @@ fn loaded_models(kind: &str, port: u16) -> Result<Option<Vec<Value>>, String> {
 }
 
 /// What the model server holds in memory: { supported, models }.
-/// `supported` is false for servers that cannot be asked (all but Ollama).
+/// `supported` is false for servers that cannot be asked (all but
+/// llama.cpp's router mode and Ollama).
 #[tauri::command]
 pub async fn ai_loaded(kind: String, port: u16) -> Result<Value, String> {
     if !KINDS.contains(&kind.as_str()) || port == 0 {
@@ -741,22 +800,25 @@ pub async fn ai_loaded(kind: String, port: u16) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Frees the memory a model holds (Ollama: keep_alive 0). Only a model that
-/// is loaded is touched, so this never loads one to unload it. Returns
+/// Frees the memory a model holds (llama.cpp: POST /models/unload; Ollama:
+/// keep_alive 0). Only a model that is loaded is touched, so this never
+/// loads one to unload it. Returns
 /// { supported, unloaded }: unloaded is false when it was not in memory.
 fn unload(kind: &str, port: u16, model: &str) -> Result<Value, String> {
     let Some(models) = loaded_models(kind, port)? else {
         return Ok(json!({ "supported": false, "unloaded": false }));
     };
-    let Some(name) = models.iter().filter_map(|m| m["name"].as_str()).find(|n| same_model(n, model)).map(str::to_string) else {
+    let same = |n: &str| if kind == "ollama" { same_model(n, model) } else { n == model };
+    let Some(name) = models.iter().filter_map(|m| m["name"].as_str()).find(|n| same(n)).map(str::to_string) else {
         return Ok(json!({ "supported": true, "unloaded": false }));
     };
-    let body = json!({ "model": name, "keep_alive": 0, "stream": false });
+    let (path, body) = if kind == "ollama" {
+        ("/api/generate", json!({ "model": name, "keep_alive": 0, "stream": false }))
+    } else {
+        ("/models/unload", json!({ "model": name }))
+    };
     let t0 = std::time::Instant::now();
-    agent(Duration::from_secs(30)).post(&format!("{}/api/generate", base(port))).set("Content-Type", "application/json").send_string(&body.to_string()).map_err(|e| match e {
-        ureq::Error::Status(code, r) => status_error(code, &r.into_string().unwrap_or_default()),
-        ureq::Error::Transport(t) => format!("connection refused or failed: {t}"),
-    })?;
+    agent(Duration::from_secs(30)).post(&format!("{}{path}", base(port))).set("Content-Type", "application/json").send_string(&body.to_string()).map_err(request_error)?;
     log_info!("ai", "model unloaded", kind = kind, port = port, model = name, ms = crate::diag::ms(t0));
     Ok(json!({ "supported": true, "unloaded": true, "name": name }))
 }
@@ -1055,9 +1117,48 @@ mod tests {
         let port = serve("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nno");
         assert_eq!(probe("jan", port).unwrap_err(), "answered HTTP 404, not as a model server");
         let port = serve("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"models\":[{\"name\":\"llama3.1:8b\",\"size\":4920000000}]}");
-        let list = probe("ollama", port).unwrap();
-        assert_eq!(list, vec![("llama3.1:8b".to_string(), Some(4_920_000_000))]);
-        assert_eq!(model_list(&list), "llama3.1:8b (4.6 GB)");
+        let f = probe("ollama", port).unwrap();
+        assert_eq!(f.models, vec![("llama3.1:8b".to_string(), Some(4_920_000_000))]);
+        assert_eq!(model_list(&f.models), "llama3.1:8b (4.6 GB)");
+    }
+
+    /// llama.cpp's router mode, as build b12949 answers.
+    const LLAMA_MODELS: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"gemma-3-4b\",\"object\":\"model\",\"owned_by\":\"llamacpp\",\"status\":{\"value\":\"loaded\"},\"architecture\":{\"input_modalities\":[\"text\",\"image\"]}},{\"id\":\"qwen3-8b\",\"object\":\"model\",\"owned_by\":\"llamacpp\",\"status\":{\"value\":\"unloaded\"},\"architecture\":{\"input_modalities\":[\"text\"]}}]}";
+    /// llama.cpp started with one model: no status.
+    const LLAMA_ONE: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf\",\"object\":\"model\",\"owned_by\":\"llamacpp\"}]}";
+
+    #[test]
+    fn a_probe_knows_llama_cpp_and_its_picture_models() {
+        let port = serve(LLAMA_MODELS);
+        let f = probe("custom", port).unwrap();
+        assert!(f.llamacpp);
+        assert_eq!(f.models.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["gemma-3-4b", "qwen3-8b"]);
+        assert_eq!(f.vision, vec!["gemma-3-4b"]);
+        let port = serve("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"gemma-3-4b\",\"owned_by\":\"organization_owner\"}]}");
+        assert!(!probe("custom", port).unwrap().llamacpp, "LM Studio's list is not llama.cpp's");
+    }
+
+    #[test]
+    fn llama_cpp_router_says_what_is_in_memory_and_unloads() {
+        let (port, _) = serve_seq(vec![LLAMA_MODELS]);
+        assert_eq!(loaded_models("llamacpp", port).unwrap().unwrap(), vec![json!({ "name": "gemma-3-4b" })]);
+        let (port, seen) = serve_seq(vec![LLAMA_MODELS, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"success\":true}"]);
+        let r = unload("llamacpp", port, "gemma-3-4b").unwrap();
+        assert_eq!((r["supported"].clone(), r["unloaded"].clone()), (json!(true), json!(true)));
+        let seen = seen.lock().unwrap();
+        assert!(seen[0].starts_with("GET /models "), "{seen:?}");
+        assert!(seen[1].starts_with("POST /models/unload") && seen[1].contains("\"model\":\"gemma-3-4b\""), "{seen:?}");
+    }
+
+    #[test]
+    fn llama_cpp_leaves_unloaded_models_and_single_servers_alone() {
+        let (port, seen) = serve_seq(vec![LLAMA_MODELS]);
+        assert_eq!(unload("llamacpp", port, "qwen3-8b").unwrap()["unloaded"], false);
+        assert_eq!(seen.lock().unwrap().len(), 1, "nothing loaded to unload it");
+        let (port, _) = serve_seq(vec![LLAMA_ONE]);
+        assert!(loaded_models("llamacpp", port).unwrap().is_none(), "one model: it keeps it until it stops");
+        let (port, _) = serve_seq(vec!["HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n{}"]);
+        assert!(loaded_models("llamacpp", port).unwrap().is_none());
     }
 
     #[test]

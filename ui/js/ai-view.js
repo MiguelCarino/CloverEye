@@ -156,7 +156,7 @@ export function askView(o) {
         icon('sparkle'),
         h('span', { translate: 'no', text: ai.model }),
       ),
-      ai.kind === 'ollama' && o.onUnload
+      (ai.kind === 'llamacpp' || ai.kind === 'ollama') && o.onUnload
         ? h(
             'button',
             {
