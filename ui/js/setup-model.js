@@ -11,6 +11,7 @@ import { displayDefaults, normalizeDisplay } from './display-model.js';
 import { normalizeStatsSettings } from './stats-model.js';
 import { aiDefaults, normalizeAi, AI_KIND_LABELS } from './ai-model.js';
 import { normalizeTags } from './tag-model.js';
+import { alertDefaults, normalizeAlerts } from './alert-model.js';
 import { pastaDefaults, normalizePastas } from './pasta-model.js';
 
 /** 2: Your stats (opt-in, local only). 3: Assistant (opt-in, a model on
@@ -147,6 +148,10 @@ export function defaults() {
     /** Filters (ui/js/filter-model.js): { id, field, pattern, regex,
      *  matchCase, boards ([] = every board), action, enabled }. */
     filters: [],
+    /** What Notify filters found (ui/js/alert-model.js): { system (a
+     *  desktop notification too), list (newest first), seen (where each
+     *  filter last looked: "id|board|thread or c" → post No.) }. */
+    alerts: alertDefaults(),
     /** Tags for lurking (ui/js/tag-model.js): { id, name, terms, board
      *  ('' = universal: every active board), library (also search it) }. */
     tags: [],
@@ -300,6 +305,7 @@ export function normalizeSettings(raw) {
   }
   out.filters = normalizeFilters(raw.filters);
   out.hiddenPosts = normalizeHiddenPosts(raw.hiddenPosts);
+  out.alerts = normalizeAlerts(raw.alerts);
   if (isObj(raw.hide)) out.hide = { replies: bool(raw.hide.replies, d.hide.replies) };
   if (isObj(raw.quotes)) {
     out.quotes = {

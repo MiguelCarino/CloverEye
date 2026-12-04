@@ -195,3 +195,27 @@ test('every embed loads from a host the CSP allows, and the CSP allows only thos
   assert.equal(conf.app.security.csp, meta, 'the page and the app carry the same policy');
   assert.deepEqual(EMBED_MODES, ['off', 'click']);
 });
+
+test('threadLinks: each address once, in the order first posted, with every post that shared it', async () => {
+  const { threadLinks, matchLinks } = await import('../ui/js/link-model.js');
+  const posts = [
+    { no: 1, com: 'See https://example.org/a and www.example.com/b' },
+    { no: 2, com: '&gt;&gt;1 same https://example.org/a<br>new: youtu.be/dQw4w9WgXcQ' },
+    { no: 3, com: 'hidden https://hidden.example/x' },
+    { no: 4, com: 'https://example.org/a again' },
+    { no: 5 },
+  ];
+  const list = threadLinks(posts, new Map([[3, 'filter']]));
+  assert.deepEqual(
+    list.map((l) => [l.href, l.host, l.posts]),
+    [
+      ['https://example.org/a', 'example.org', [1, 2, 4]],
+      ['https://www.example.com/b', 'example.com', [1]],
+      ['https://youtu.be/dQw4w9WgXcQ', 'youtu.be', [2]],
+    ],
+  );
+  assert.equal(list[1].text, 'www.example.com/b', 'as written');
+  assert.deepEqual(matchLinks(list, ' YOUTU ').map((l) => l.posts), [[2]]);
+  assert.equal(matchLinks(list, '').length, 3);
+  assert.deepEqual(threadLinks(null), []);
+});

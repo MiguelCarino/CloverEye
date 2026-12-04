@@ -589,6 +589,7 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState {
             client: Arc::new(live_client()),
             busy: Arc::new(AtomicUsize::new(0)),

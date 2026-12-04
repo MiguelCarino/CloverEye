@@ -7,6 +7,7 @@ import { preloadIndices } from './display-model.js';
 import { autoplay, h, icon, toast } from './dom.js';
 import { formatBytes } from './render.js';
 import { log } from './log.js';
+import { onVideoFail, videoFailBox } from './media.js';
 import { errorKind } from './log-model.js';
 
 const WHEEL_GAP_MS = 180;
@@ -19,12 +20,22 @@ const WHEEL_GAP_MS = 180;
  * @param {(item) => Promise<string>} o.onSave   saves one file; returns where
  * @param {boolean} [o.preload]   load the next and previous images ahead (Settings → Posts)
  * @param {(no: number) => void} [o.onClose]     the post shown last
+ * @param {(url: string) => void} [o.onOpenLink] opens a file in the browser (a video that can't play here)
  */
-export function openGallery({ items, start = 0, title = '', onSave, preload = true, onClose = () => {} }) {
+export function openGallery({ items, start = 0, title = '', onSave, preload = true, onClose = () => {}, onOpenLink = null }) {
   if (!items.length) {
     toast('This thread has no files.');
     return null;
   }
+  /** A video, or why it can't play (with its thumbnail and Open in browser). */
+  const galleryVideo = (it) => {
+    const v = Object.assign(autoplay(h('video', { class: 'gallery__media', controls: true, autoplay: true, loop: true, playsinline: true })), it.thumb ? { poster: it.thumb } : {});
+    onVideoFail(v, { ext: it.ext, where: 'gallery' }, (problem) => {
+      if (v.isConnected) v.replaceWith(videoFailBox(problem, { poster: it.thumb || '', url: it.full, onOpen: onOpenLink, cls: 'gallery__media video-fail--gallery', key: 'gallery-video-open' }));
+    });
+    v.src = it.full;
+    return v;
+  };
   let index = Math.max(0, Math.min(items.length - 1, start));
   let lastWheel = 0;
   let preloaded = []; // kept so the loads are not dropped early
@@ -123,7 +134,7 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
             h('span', { text: 'Show this file' }),
           )
         : it.video
-          ? Object.assign(autoplay(h('video', { class: 'gallery__media', controls: true, autoplay: true, loop: true, playsinline: true })), { src: it.full })
+          ? galleryVideo(it)
           : h('img', { class: 'gallery__media', src: it.full, alt: it.name, decoding: 'async' }),
     );
     counter.textContent = `${index + 1} / ${items.length}`;

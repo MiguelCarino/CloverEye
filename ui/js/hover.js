@@ -12,6 +12,8 @@
 // follows the new element instead of closing and opening again, which made
 // it blink each time something redrew.
 
+import { onVideoFail, videoFailBox } from './media.js';
+
 const DELAY_MS = 120;
 const GAP = 16; // from the pointer
 const MARGIN = 12; // from the window edges
@@ -126,6 +128,16 @@ export function installHoverPreview(doc = document) {
       v.loop = true;
       v.autoplay = true;
       v.playsInline = true;
+      // the thumbnail while the file loads (a WebM can be 6 MB), and kept
+      // with why when it can't play, instead of an empty box
+      const thumb = target.querySelector('img');
+      const poster = thumb?.currentSrc || thumb?.src || '';
+      if (poster) v.poster = poster;
+      onVideoFail(v, { ext: url.match(/\.\w+$/)?.[0] || '', where: 'hover' }, (problem) => {
+        // still the one shown (a redraw that kept the file keeps the video)
+        if (!v.isConnected) return;
+        box.replaceChildren(videoFailBox(problem, { poster, cls: 'video-fail--hover' }));
+      });
       v.src = url;
       box.append(v);
     } else {

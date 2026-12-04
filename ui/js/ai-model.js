@@ -197,6 +197,54 @@ export function fit(hits, docs, budget) {
   return { posts: chosen, tokens: used, threads: new Set(chosen.map((d) => `${d.board}/${d.thread}`)).size };
 }
 
+/** A thread's slices a summary samples from, in turn. */
+const SUMMARY_SLICES = 10;
+
+/**
+ * Posts for a summary of one thread (corpus entries): its OP, then the posts
+ * others quote most (longer ones before short ones), one from each part of
+ * the thread in turn so the whole thread is covered (as many parts as posts
+ * fit, at most ten), as many as fit in `budget` tokens. In thread order, as
+ * fit() returns them.
+ */
+export function summaryPick(docs, budget) {
+  const sorted = [...(docs || [])].sort((a, b) => a.no - b.no);
+  if (!sorted.length) return { posts: [], tokens: 0, threads: 0 };
+  const quoted = new Map();
+  for (const d of sorted) {
+    for (const m of d.text.matchAll(/>>(\d{1,12})/g)) {
+      const no = Number(m[1]);
+      if (no !== d.no) quoted.set(no, (quoted.get(no) || 0) + 1);
+    }
+  }
+  const score = (d) => (quoted.get(d.no) || 0) * 4 + Math.min(d.text.length, 600) / 200;
+  const rest = sorted.filter((d) => !d.op);
+  const sizeOf = (d) => estimateTokens(postBlock(d)) + 2;
+  // as many slices as posts that fit (about), so each slice gets one
+  const left = budget - sorted.filter((d) => d.op).reduce((n, d) => n + sizeOf(d), 0);
+  const avg = rest.length ? rest.reduce((n, d) => n + sizeOf(d), 0) / rest.length : 1;
+  const fits = Math.floor(left / Math.max(1, avg));
+  const slices = Array.from({ length: Math.max(1, Math.min(SUMMARY_SLICES, rest.length, fits)) }, () => []);
+  rest.forEach((d, i) => slices[Math.floor((i * slices.length) / rest.length)].push(d));
+  for (const sl of slices) sl.sort((a, b) => score(b) - score(a) || a.no - b.no);
+  const order = sorted.filter((d) => d.op);
+  // each round takes one post from every slice, the best of them first
+  for (let round = 0; slices.some((sl) => sl.length > round); round++) {
+    order.push(...slices.map((sl) => sl[round]).filter(Boolean).sort((a, b) => score(b) - score(a) || a.no - b.no));
+  }
+  // a post too long for what is left is passed over, not the end of it
+  const chosen = [];
+  let used = 0;
+  for (const d of order) {
+    const size = sizeOf(d);
+    if (used + size > budget) continue;
+    used += size;
+    chosen.push(d);
+  }
+  chosen.sort((a, b) => a.board.localeCompare(b.board) || a.thread - b.thread || a.no - b.no);
+  return { posts: chosen, tokens: used, threads: new Set(chosen.map((d) => `${d.board}/${d.thread}`)).size };
+}
+
 // -------------------------------------------------------------- citations
 
 /**

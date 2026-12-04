@@ -27,14 +27,39 @@ export const FILTER_FIELDS = Object.freeze([
 ]);
 
 /** Hide leaves a line to show the post this time; Discard takes it away
- *  for good (nothing is drawn, nothing counted); Highlight marks it. */
+ *  for good (nothing is drawn, nothing counted); Highlight marks it; Notify
+ *  marks it too, and tells you when a new post matches (alert-model.js). */
 export const FILTER_ACTIONS = Object.freeze([
   { value: 'hide', label: 'Hide' },
   { value: 'discard', label: 'Discard' },
   { value: 'highlight', label: 'Highlight' },
+  { value: 'notify', label: 'Notify' },
 ]);
 const ACTIONS = new Set(FILTER_ACTIONS.map((a) => a.value));
+// a post a Notify filter matches is drawn as a highlighted one
 const RANK = { discard: 3, hide: 2, highlight: 1 };
+const shownAction = (a) => (a === 'notify' ? 'highlight' : a);
+
+/** How plain text is read: one text, or one per line where any of them
+ *  (or all of them) must be there. Regular expressions are always one. */
+export const FILTER_WORDS = Object.freeze([
+  { value: 'one', label: 'This text' },
+  { value: 'any', label: 'Any of these lines' },
+  { value: 'all', label: 'All of these lines' },
+]);
+const WORDS = new Set(['any', 'all']);
+/** At most this many lines in an Any / All filter. */
+export const MAX_WORDS = 20;
+/** A Notify filter watches at most this many boards' catalogs. */
+export const MAX_NOTIFY_BOARDS = 10;
+
+/** The lines of an Any / All filter: trimmed, non-empty, at most MAX_WORDS. */
+export const wordsOf = (pattern) =>
+  String(pattern ?? '')
+    .split('\n')
+    .map((w) => w.trim())
+    .filter(Boolean)
+    .slice(0, MAX_WORDS);
 
 export const MAX_FILTERS = 500;
 export const MAX_PATTERN = 500;
@@ -87,11 +112,16 @@ export function normalizeFilter(raw) {
   let boards = [];
   if (Array.isArray(raw.boards)) boards = [...new Set(raw.boards.filter(isBoard))].slice(0, MAX_FILTER_BOARDS);
   else if (typeof raw.boards === 'string') boards = parseBoards(raw.boards).boards;
+  const regex = raw.regex === true;
+  // Any / All: plain text only, one text per line
+  const words = !regex && WORDS.has(raw.words) ? raw.words : '';
+  // one thread: on its one board only
+  const thread = boards.length === 1 && Number.isSafeInteger(raw.thread) && raw.thread > 0 ? raw.thread : 0;
   return {
     id: typeof raw.id === 'string' && ID_RE.test(raw.id) ? raw.id : newFilterId(),
     field: raw.field,
-    pattern,
-    regex: raw.regex === true,
+    pattern: words ? wordsOf(pattern).join('\n') || pattern.trim() : pattern,
+    regex,
     matchCase: raw.matchCase === true,
     boards,
     action: ACTIONS.has(raw.action) ? raw.action : 'hide',
@@ -99,6 +129,8 @@ export function normalizeFilter(raw) {
     // a flag filter made since board flags go by their name (a code always
     // means the country); older ones are fixed by fixBoardFlagFilters
     ...(raw.field === 'flag' && raw.byName === true ? { byName: true } : {}),
+    ...(words ? { words } : {}),
+    ...(thread ? { thread } : {}),
   };
 }
 
@@ -132,11 +164,19 @@ export function compileRegex(pattern, matchCase = false) {
 }
 
 /** Why a filter (or a draft of one) cannot be used, or '' when it can. */
-export function filterProblem({ pattern = '', regex = false, matchCase = false } = {}) {
+export function filterProblem({ pattern = '', regex = false, matchCase = false, words = '', action = '', boards = null } = {}) {
   const p = String(pattern ?? '');
   if (!p.trim()) return 'Write the text or pattern to match.';
   if (p.length > MAX_PATTERN) return `At most ${MAX_PATTERN} characters.`;
-  if (!regex) return '';
+  // Notify watches boards' catalogs: some boards, never every one
+  if (action === 'notify' && Array.isArray(boards)) {
+    if (!boards.length) return 'Notify needs a board (or a thread): it can’t watch every board.';
+    if (boards.length > MAX_NOTIFY_BOARDS) return `Notify watches at most ${MAX_NOTIFY_BOARDS} boards.`;
+  }
+  if (!regex) {
+    if (WORDS.has(words) && String(p).split('\n').filter((w) => w.trim()).length > MAX_WORDS) return `At most ${MAX_WORDS} lines.`;
+    return '';
+  }
   const { re, error } = compileRegex(p, matchCase);
   if (error) return `Not a valid regular expression: ${error}`;
   if (re.test('')) return 'This pattern matches empty text, so it would match every post.';
@@ -179,22 +219,29 @@ export function fieldValue(post, field) {
   }
 }
 
-function matcher(f) {
+/** A test for one filter's pattern: (text) => boolean, or null when the
+ *  pattern can't be used. */
+export function filterMatcher(f) {
+  if (!f || typeof f.pattern !== 'string') return null;
   if (f.regex) {
-    if (filterProblem(f)) return null;
+    if (filterProblem({ pattern: f.pattern, regex: true, matchCase: f.matchCase })) return null;
     const { re } = compileRegex(f.pattern, f.matchCase);
     return (v) => re.test(v);
   }
   const exact = FIELDS.get(f.field)?.exact;
   // MD5s are base64: their case always matters.
   const keepCase = f.matchCase || f.field === 'md5';
-  let want = keepCase ? f.pattern.trim() : f.pattern.trim().toLowerCase();
-  if (f.field === 'ext') want = want.replace(/^\./, '');
-  if (!want) return null;
+  const prep = (w) => {
+    const t = keepCase ? w.trim() : w.trim().toLowerCase();
+    return f.field === 'ext' ? t.replace(/^\./, '') : t;
+  };
+  const wants = (WORDS.has(f.words) ? wordsOf(f.pattern) : [f.pattern]).map(prep).filter(Boolean);
+  if (!wants.length) return null;
+  const one = (have, want) => (exact ? have.split('\n').some((x) => x.trim() === want) : have.includes(want));
   return (v) => {
     const have = keepCase ? v.trim() : v.trim().toLowerCase();
     // a value of several lines (a flag's code and name): any line, whole
-    return exact ? have.split('\n').some((x) => x.trim() === want) : have.includes(want);
+    return f.words === 'all' ? wants.every((w) => one(have, w)) : wants.some((w) => one(have, w));
   };
 }
 
@@ -205,11 +252,14 @@ export function compileFilters(filters, board) {
   for (const f of Array.isArray(filters) ? filters : []) {
     if (!f || f.enabled === false || !FIELDS.has(f.field)) continue;
     if (f.boards?.length && !f.boards.includes(board)) continue;
-    const test = matcher(f);
-    if (test) out.push({ id: f.id, field: f.field, action: ACTIONS.has(f.action) ? f.action : 'hide', test });
+    const test = filterMatcher(f);
+    if (test) out.push({ id: f.id, field: f.field, action: shownAction(ACTIONS.has(f.action) ? f.action : 'hide'), test, ...(f.thread ? { thread: f.thread } : {}) });
   }
   return out;
 }
+
+/** The thread a post (or a catalog thread, or a catalog's last reply) is in. */
+export const threadOf = (post) => (Number.isSafeInteger(post?.resto) && post.resto > 0 ? post.resto : post?.no);
 
 /** 'discard', 'hide', 'highlight' or null for one post. Discard wins over
  *  hide, and hide over highlight. */
@@ -224,6 +274,8 @@ export function classifyPostBy(compiled, post) {
   const values = new Map();
   for (const c of compiled) {
     if (result === 'discard' || (result && RANK[c.action] <= RANK[result])) continue;
+    // a filter of one thread: only that thread's posts
+    if (c.thread && threadOf(post) !== c.thread) continue;
     if (!values.has(c.field)) values.set(c.field, fieldValue(post, c.field));
     const v = values.get(c.field);
     if (v && c.test(v)) {
@@ -268,6 +320,8 @@ const sameFilter = (a, b) =>
   a.regex === b.regex &&
   a.matchCase === b.matchCase &&
   a.action === b.action &&
+  (a.words || '') === (b.words || '') &&
+  (a.thread || 0) === (b.thread || 0) &&
   [...a.boards].sort().join(' ') === [...b.boards].sort().join(' ');
 
 /** Why a filter cannot be added: 'invalid', 'duplicate', 'count' (MAX_FILTERS

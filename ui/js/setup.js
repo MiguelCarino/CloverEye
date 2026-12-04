@@ -14,6 +14,7 @@ import { ago } from './browse-model.js';
 import { displayDefaults, postTime, posterName, fileView, autoExpands } from './display-model.js';
 import { assistantControls, idleDetect, runDetect, unloadModel } from './ai-setup-view.js';
 import { log } from './log.js';
+import { onVideoFail, videoFailBox } from './media.js';
 import { errorKind } from './log-model.js';
 
 export const RULES_URL = 'https://www.4chan.org/rules';
@@ -342,6 +343,12 @@ export function renderPost(post, { backrefs = [], onQuote = null, onReply = null
       });
       media.addEventListener('play', () => {
         for (const v of document.querySelectorAll('video.post__media')) if (v !== media && !v.paused) v.pause();
+      });
+      // a video that can't play: why, the thumbnail, and Open in browser
+      if (thumbSrc) media.poster = thumbSrc;
+      onVideoFail(media, { ext: post.ext, where: 'post' }, (problem) => {
+        if (!media.isConnected) return;
+        media.replaceWith(videoFailBox(problem, { poster: thumbSrc || '', url: full, onOpen: links?.open || null, cls: 'post__media', key: `${idPrefix}video-open-${post.no}` }));
       });
     }
     media.addEventListener('click', (ev) => {

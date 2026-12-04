@@ -150,8 +150,35 @@ test('tauri: every call goes through invoke with the right command names', async
     ['open_link', { url: 'https://example.org/a' }],
   ]);
   assert.equal(b.siteRequests(), 1);
-  assert.equal(await b.requestNotificationPermission(), 'later');
+  // desktop notifications: tauri-plugin-notification's commands
+  calls.length = 0;
+  assert.equal(await b.requestNotificationPermission(), 'default', 'an answer that is not granted or denied');
+  await b.notify({ title: 'T', body: 'B' });
+  assert.deepEqual(calls, [
+    ['plugin:notification|request_permission', undefined],
+    ['plugin:notification|notify', { options: { title: 'T', body: 'B' } }],
+  ]);
   assert.equal(b.window.available, false, 'no window API in this fake');
+});
+
+test('tauri: notification permission as the plugin says it, or unsupported when it is missing', async () => {
+  const make = (answer) => createBridge({ tauri: { core: { invoke: async (cmd) => (cmd === 'plugin:notification|request_permission' ? answer() : null) } }, storage: memoryStorage() });
+  assert.equal(await make(() => 'granted').requestNotificationPermission(), 'granted');
+  assert.equal(await make(() => 'denied').requestNotificationPermission(), 'denied');
+  assert.equal(
+    await make(() => {
+      throw new Error('plugin notification not found');
+    }).requestNotificationPermission(),
+    'unsupported',
+  );
+});
+
+test('mock: notify keeps what it was asked to show', async () => {
+  globalThis.__clovereyeNotified = [];
+  const b = createBridge({ mock: { delayMs: 0 } });
+  await b.notify({ title: 'A', body: 'B' });
+  assert.deepEqual(globalThis.__clovereyeNotified, [{ title: 'A', body: 'B' }]);
+  delete globalThis.__clovereyeNotified;
 });
 
 test('the mock opens post links in a new tab, http and https only', async () => {

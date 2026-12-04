@@ -154,3 +154,26 @@ export function preloadIndices(items, index, on = true) {
   }
   return out;
 }
+
+/**
+ * What a video that can't play says, from its MediaError code (null for an
+ * abort, which is the person's own doing). A format error (4) or a decode
+ * error (3) usually means this computer has no decoder for the format, but
+ * a file the site no longer has fails the same way, so both are said. On
+ * Linux the hint names the GStreamer package (README: MP4 needs OpenH264,
+ * AV1 WebM needs dav1d, which the AppImage lacks).
+ * @returns {{ text: string, hint: string } | null}
+ */
+export function videoProblem(code, ext, { linux = false } = {}) {
+  if (code === 1) return null;
+  if (code === 2) return { text: 'The video couldn’t load: the connection failed.', hint: '' };
+  const text = 'Can’t play this video here. Its format may need a decoder this computer doesn’t have, or the file is gone.';
+  if (!linux) return { text, hint: '' };
+  const mp4 = /^\.?mp4$/i.test(String(ext || ''));
+  return {
+    text,
+    hint: mp4
+      ? 'If MP4 videos never play: install OpenH264 (Fedora: gstreamer1-plugin-openh264; Debian and Ubuntu: gstreamer1.0-libav).'
+      : 'If some WebM videos never play, they may be AV1: it needs GStreamer’s dav1d plugin (Fedora: gstreamer1-plugins-bad-free), and the AppImage can’t play it.',
+  };
+}

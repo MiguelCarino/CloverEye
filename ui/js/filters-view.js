@@ -20,16 +20,26 @@ const ui = {
   flagQuery: '', // the flag picker's search
 };
 
-const blankDraft = () => ({ field: 'com', pattern: '', regex: false, matchCase: false, boardsText: '', action: 'hide' });
-const draftOf = (f) => ({ field: f.field, pattern: f.pattern, regex: f.regex, matchCase: f.matchCase, boardsText: f.boards.join(' '), action: f.action });
+const blankDraft = () => ({ field: 'com', pattern: '', regex: false, matchCase: false, boardsText: '', action: 'hide', words: 'one', thread: 0 });
+const draftOf = (f) => ({ field: f.field, pattern: f.pattern, regex: f.regex, matchCase: f.matchCase, boardsText: f.boards.join(' '), action: f.action, words: f.words || 'one', thread: f.thread || 0 });
+
+/** Starts a new filter with some of it filled in (Notify me… on a board or
+ *  a thread); Settings → Filters shows its form when drawn next. */
+export function startFilterDraft({ action = 'hide', boardsText = '', thread = 0 } = {}) {
+  ui.editing = 'new';
+  ui.draft = { ...blankDraft(), action, boardsText, thread: Number(thread) || 0 };
+  ui.panel = null;
+}
 
 /** What is wrong with the draft, or ''. */
 function draftProblem(d) {
-  const p = F.filterProblem(d);
-  if (p) return p;
-  const { bad } = F.parseBoards(d.boardsText);
-  return bad.length ? `Not a board code: ${bad.join(' ')}` : '';
+  const { boards, bad } = F.parseBoards(d.boardsText);
+  if (bad.length) return `Not a board code: ${bad.join(' ')}`;
+  return F.filterProblem({ ...d, boards });
 }
+
+const ACTION_LABEL = new Map(F.FILTER_ACTIONS.map((a) => [a.value, a.label]));
+const ACTION_PILL = { highlight: ' pill--hl', discard: ' pill--dead', notify: ' pill--notify' };
 
 /** The app's language, for country names. */
 function langOf() {
@@ -42,7 +52,15 @@ function langOf() {
 }
 
 function boardsLabel(f) {
+  if (f.thread && f.boards.length === 1) return `/${f.boards[0]}/, thread No. ${f.thread} only`;
   return f.boards.length ? f.boards.map((b) => `/${b}/`).join(' ') : 'Every board';
+}
+
+/** A filter's pattern as the list shows it. */
+function patternLabel(f) {
+  if (f.regex) return `/${f.pattern}/${f.matchCase ? '' : 'i'}`;
+  if (f.words === 'any' || f.words === 'all') return `${f.words === 'all' ? 'all of' : 'any of'}: ${F.wordsOf(f.pattern).join(' · ')}`;
+  return f.pattern;
 }
 
 /**
@@ -59,9 +77,11 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
     const d = ui.draft;
     const isNew = ui.editing === 'new';
     const err = h('p', { class: 'field__error', id: 'filter-error', role: 'status', 'aria-live': 'polite', text: d.pattern ? draftProblem(d) : '' });
-    const pattern = h('input', {
+    const lines = !d.regex && d.words !== 'one';
+    const pattern = h(lines ? 'textarea' : 'input', {
       id: 'filter-pattern',
       class: 'input filter-form__pattern',
+      ...(lines ? { rows: '4', placeholder: 'One text per line' } : {}),
       value: d.pattern,
       maxlength: String(F.MAX_PATTERN),
       spellcheck: 'false',
@@ -102,7 +122,19 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
         return;
       }
       // byName: a flag picked here is a country by its code, a board's own flag by its name
-      const raw = { field: d.field, pattern: d.pattern, regex: d.regex, matchCase: d.matchCase, boards: F.parseBoards(d.boardsText).boards, action: d.action, enabled: true, byName: d.field === 'flag' };
+      const boardList = F.parseBoards(d.boardsText).boards;
+      const raw = {
+        field: d.field,
+        pattern: d.pattern,
+        regex: d.regex,
+        matchCase: d.matchCase,
+        boards: boardList,
+        action: d.action,
+        enabled: true,
+        byName: d.field === 'flag',
+        words: d.regex || d.words === 'one' ? '' : d.words,
+        thread: d.thread && boardList.length === 1 ? d.thread : 0,
+      };
       let next;
       if (isNew) {
         next = F.addFilter(settings, raw);
@@ -168,17 +200,50 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
           pattern,
         ),
       ),
+      d.regex
+        ? null
+        : h(
+            'div',
+            { class: 'field' },
+            h('div', { class: 'field__label', id: 'filter-words-l', text: 'Look for' }),
+            h(
+              'div',
+              { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'filter-words-l' },
+              F.FILTER_WORDS.map((w) =>
+                h(
+                  'label',
+                  {},
+                  h('input', {
+                    type: 'radio',
+                    name: 'filter-words',
+                    value: w.value,
+                    checked: w.value === d.words,
+                    'data-key': `filter-words-${w.value}`,
+                    onchange: () => {
+                      d.words = w.value;
+                      redraw(`filter-words-${w.value}`);
+                    },
+                  }),
+                  h('span', { text: w.label }),
+                ),
+              ),
+            ),
+          ),
       h(
         'p',
         { class: 'field__hint', id: 'filter-pattern-hint' },
-        'Plain text matches anywhere in comments, subjects and file names, and the whole value of names, tripcodes, IDs and MD5s. Case is ignored unless Match case is on.',
+        lines
+          ? d.words === 'all'
+            ? `One text per line, at most ${F.MAX_WORDS}: every one of them must be there. Each matches as plain text does: anywhere in comments, subjects and file names, the whole value of names, tripcodes, IDs and MD5s.`
+            : `One text per line, at most ${F.MAX_WORDS}: any one of them is enough. Each matches as plain text does: anywhere in comments, subjects and file names, the whole value of names, tripcodes, IDs and MD5s.`
+          : 'Plain text matches anywhere in comments, subjects and file names, and the whole value of names, tripcodes, IDs and MD5s. Case is ignored unless Match case is on.',
       ),
       d.field === 'flag' ? flagPicker(d, () => redraw('filter-pattern')) : null,
       d.field === 'flag' || d.field === 'id' ? featuresLine() : null,
       h(
         'div',
         { class: 'filter-form__checks' },
-        h('label', { class: 'checkline' }, h('input', { type: 'checkbox', checked: d.regex, 'data-key': 'filter-regex', onchange: (e) => ((d.regex = e.target.checked), check()) }), h('span', { text: 'Regular expression' })),
+        h('label', { class: 'checkline' }, h('input', { type: 'checkbox', checked: d.regex, 'data-key': 'filter-regex', onchange: (e) => ((d.regex = e.target.checked), redraw('filter-regex')) }), h('span', { text: 'Regular expression' })),
         h('label', { class: 'checkline' }, h('input', { type: 'checkbox', checked: d.matchCase, 'data-key': 'filter-case', onchange: (e) => ((d.matchCase = e.target.checked), check()) }), h('span', { text: 'Match case' })),
       ),
       h(
@@ -186,7 +251,16 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
         { class: 'field' },
         h('label', { class: 'field__label', for: 'filter-boards', text: 'Boards' }),
         boards,
-        h('p', { class: 'field__hint', id: 'filter-boards-hint', text: 'Board codes separated by spaces. Empty means every board.' }),
+        h('p', { class: 'field__hint', id: 'filter-boards-hint', text: d.action === 'notify' ? `Board codes separated by spaces, at most ${F.MAX_NOTIFY_BOARDS}: Notify reads their catalogs.` : 'Board codes separated by spaces. Empty means every board.' }),
+        d.thread
+          ? h(
+              'p',
+              { class: 'field__hint filter-form__thread' },
+              h('span', { text: `Only in thread No. ${d.thread} (its board above).` }),
+              ' ',
+              h('button', { type: 'button', class: 'link-btn', 'data-key': 'filter-thread-clear', onclick: () => ((d.thread = 0), redraw('filter-boards')), text: 'The whole board instead' }),
+            )
+          : null,
       ),
       h(
         'div',
@@ -199,7 +273,7 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
             h(
               'label',
               {},
-              h('input', { type: 'radio', name: 'filter-action', value: a.value, checked: a.value === d.action, 'data-key': `filter-action-${a.value}`, onchange: () => (d.action = a.value) }),
+              h('input', { type: 'radio', name: 'filter-action', value: a.value, checked: a.value === d.action, 'data-key': `filter-action-${a.value}`, onchange: () => ((d.action = a.value), redraw(`filter-action-${a.value}`)) }),
               h('span', { text: a.label }),
             ),
           ),
@@ -308,9 +382,9 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
         h(
           'div',
           { class: 'filter-list__head' },
-          h('span', { class: `pill${f.action === 'highlight' ? ' pill--hl' : f.action === 'discard' ? ' pill--dead' : ''}`, text: f.action === 'highlight' ? 'Highlight' : f.action === 'discard' ? 'Discard' : 'Hide' }),
+          h('span', { class: `pill${ACTION_PILL[f.action] || ''}`, text: ACTION_LABEL.get(f.action) || 'Hide' }),
           h('span', { class: 'filter-list__field', text: F.fieldLabel(f.field) }),
-          h('code', { class: 'filter-list__pattern', translate: 'no', text: f.regex ? `/${f.pattern}/${f.matchCase ? '' : 'i'}` : f.pattern }),
+          h('code', { class: 'filter-list__pattern', translate: 'no', text: patternLabel(f) }),
         ),
         h('div', { class: 'field__hint', text: boardsLabel(f) }),
         problem ? h('div', { class: 'field__error', text: problem }) : null,
@@ -441,7 +515,7 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
     h('h2', { class: 'settings__heading', id: 'set-filters', text: 'Filters' }),
     h(
       'p',
-      { class: 'field__hint', text: 'Hide or highlight threads and posts by their comment, subject, name, tripcode, poster ID, file name or file MD5. A post’s … menu adds one too.' },
+      { class: 'field__hint', text: 'Hide or highlight threads and posts by their comment, subject, name, tripcode, poster ID, file name or file MD5, or be notified when a new one matches (Notify). A post’s … menu adds one too.' },
     ),
     filters.length
       ? h('ul', { class: 'filter-list', 'aria-label': 'Filters' }, filters.map(row))
@@ -497,6 +571,32 @@ export function filtersSection({ settings, onChange, boards: boardList = null })
       ),
     ),
     panel(),
+    filters.some((f) => f.action === 'notify')
+      ? h(
+          'div',
+          { class: 'switch-row' },
+          h(
+            'div',
+            { class: 'switch-row__text' },
+            h('div', { class: 'switch-row__title', id: 'sw-alerts-system-t', text: 'Desktop notifications for Notify filters' }),
+            h('div', {
+              class: 'switch-row__desc',
+              id: 'sw-alerts-system-d',
+              text: 'Off: new matches only show in Alerts, in the sidebar. CloverEye looks while it is open.',
+            }),
+          ),
+          h('button', {
+            type: 'button',
+            class: 'switch',
+            role: 'switch',
+            'aria-checked': String(settings.alerts?.system !== false),
+            'aria-labelledby': 'sw-alerts-system-t',
+            'aria-describedby': 'sw-alerts-system-d',
+            'data-key': 'switch-alerts-system',
+            onclick: () => onChange({ ...settings, alerts: { ...settings.alerts, system: settings.alerts?.system === false } }, { focus: 'switch-alerts-system' }),
+          }),
+        )
+      : null,
     h(
       'div',
       { class: 'switch-row' },

@@ -3,7 +3,8 @@
 
 import * as B from './browse-model.js';
 import { isHiddenMark, isGoneMark } from './filter-model.js';
-import { h, icon, cloverBusy, cloverClass } from './dom.js';
+import { h, icon, cloverBusy, cloverClass, toast, copyText } from './dom.js';
+import { threadLinks, matchLinks } from './link-model.js';
 import * as K from './keys-model.js';
 import { renderPost, backlinksRow } from './setup.js';
 import { quoteLinks } from './quotes.js';
@@ -183,6 +184,7 @@ function pastaEvents(onPastas) {
  * @param {(no: number, where?: 'split' | 'tab' | 'tab-front') => void} o.onOpen  where: beside, a new background tab, a new tab in front
  * @param {() => void} o.onRefresh
  * @param {() => void} [o.onNewThread]
+ * @param {() => void} [o.onNotify]   Notify me…: a Notify filter for this board
  * @param {(anchor: Element) => void} [o.onPastas]   right-click on New thread
  * @param {(patch: object) => void} o.onView
  * @param {Map<number, string>} [o.marks]  thread No. → 'hidden' | 'hide' | 'highlight' (filter-model.js)
@@ -231,7 +233,7 @@ function hiderButton(src, title, onRemove, key) {
   );
 }
 
-export function catalogView({ board, boards = null, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null }) {
+export function catalogView({ board, boards = null, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onNotify = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null }) {
   // `boards`: the merged board (All favourites): every thread carries its
   // own board, and a thread is board/No. (numbers repeat across boards)
   const multi = Array.isArray(boards);
@@ -265,6 +267,9 @@ export function catalogView({ board, boards = null, entry, view, bridge, keyPref
     cloverButton(`${keyPrefix}catalog-refresh`, `${keyPrefix}catalog-refresh|${multi ? '*' : board}`, 'Refresh', onRefresh, { loading: entry?.status === 'loading' }),
     onNewThread
       ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}new-thread`, title: 'New thread (R)', 'aria-keyshortcuts': 'R', onclick: onNewThread, ...pastaEvents(onPastas) }, icon('plus'), 'New thread')
+      : null,
+    onNotify
+      ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}catalog-notify`, title: 'Be told when a new thread or post on this board matches what you write', onclick: onNotify }, icon('bell'), 'Notify me…')
       : null,
   );
   // the tags (tag-view.js tagChips) sit right after the search box, in the
@@ -625,6 +630,8 @@ const THREAD_DEFAULTS = {
   onReply: null,
   onPastas: null,
   onGallery: null,
+  onNotify: null,
+  onSummarise: null,
   marks: new Map(),
   hidden: new Map(),
   youReplies: new Set(),
@@ -664,6 +671,168 @@ function threadOptions(raw) {
   return o;
 }
 
+// ------------------------------------------------------------ the Links panel
+
+// Open Links panels and their search text, by pane and thread (kept through
+// redraws; this session only).
+const linksOpen = new Set();
+const linksQuery = new Map();
+// a thread's links, worked out once per posts list and hidden posts
+const linksMemo = new WeakMap();
+const LINKS_SEARCH_FROM = 8;
+const LINK_POSTS_SHOWN = 6;
+
+const linksKey = (o) => `${o.keyPrefix}${o.board}/${o.no}`;
+
+function linksOf(o) {
+  const posts = o.entry?.posts;
+  if (!posts) return [];
+  const hit = linksMemo.get(posts);
+  if (hit && hit.hidden === o.hidden) return hit.list;
+  const list = threadLinks(posts, o.hidden);
+  linksMemo.set(posts, { hidden: o.hidden, list });
+  return list;
+}
+
+/** Links (n) in the thread's bar: opens the panel of every link posted. */
+function linksButton(o) {
+  if (!o.links?.open || !o.entry?.posts) return null;
+  const n = linksOf(o).length;
+  const on = linksOpen.has(linksKey(o));
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: `btn${on ? ' btn--on' : ''}`,
+      'aria-pressed': String(on),
+      'aria-controls': `${o.keyPrefix}links-panel`,
+      'data-key': `${o.keyPrefix}thread-links`,
+      disabled: !n && !on,
+      title: n ? 'Every link posted in this thread' : 'No links in this thread',
+      onclick: (e) => toggleLinks(o, e.currentTarget),
+    },
+    icon('external'),
+    n ? `Links (${n})` : 'Links',
+  );
+}
+
+function toggleLinks(o, button) {
+  const key = linksKey(o);
+  const root = button.closest('.browse');
+  const old = root?.querySelector(':scope > [data-thread-links]');
+  if (linksOpen.has(key)) {
+    linksOpen.delete(key);
+    old?.remove();
+  } else {
+    linksOpen.add(key);
+    const el = linksPanel(o);
+    if (el && root) (root.querySelector(':scope > [data-status]') || root.querySelector(':scope > [data-thread-tools]'))?.after(el);
+    (el?.querySelector('input') || el?.querySelector('a'))?.focus({ preventScroll: true });
+  }
+  const on = linksOpen.has(key);
+  button.classList.toggle('btn--on', on);
+  button.setAttribute('aria-pressed', String(on));
+}
+
+/** Scrolls this pane's thread to a post and flashes it. */
+function jumpTo(fromEl, no) {
+  const el = fromEl.closest('.browse')?.querySelector(`.thread > [data-no="${no}"]`);
+  if (!el) return;
+  revealPost(el, { align: 'center', smooth: true });
+  el.classList.remove('post--flash');
+  void el.offsetWidth;
+  el.classList.add('post--flash');
+}
+
+/** The Links panel of a thread, when it is open: each address opens in the
+ *  browser; the posts that shared it are buttons that scroll to them. */
+function linksPanel(o) {
+  const key = linksKey(o);
+  if (!linksOpen.has(key) || !o.entry?.posts || !o.links?.open) return null;
+  const all = linksOf(o);
+  const k = o.keyPrefix;
+  const query = linksQuery.get(key) || '';
+  const listEl = h('ul', { class: 'links-panel__list' });
+  const fill = () => {
+    const shown = matchLinks(all, linksQuery.get(key) || '');
+    listEl.replaceChildren(
+      ...(shown.length
+        ? shown.map((l, i) => {
+            const more = l.posts.length - LINK_POSTS_SHOWN;
+            return h(
+              'li',
+              { class: 'links-panel__item' },
+              h(
+                'a',
+                {
+                  class: 'links-panel__link',
+                  href: l.href,
+                  rel: 'noopener noreferrer',
+                  title: `Open in your browser: ${l.href}`,
+                  'data-key': `${k}links-open-${i}`,
+                  onclick: (e) => {
+                    e.preventDefault();
+                    o.links.open(l.href);
+                  },
+                },
+                h('span', { class: 'links-panel__host', translate: 'no', text: l.host }),
+                h('span', { class: 'links-panel__href', translate: 'no', text: l.text }),
+                icon('external'),
+              ),
+              h(
+                'span',
+                { class: 'links-panel__posts' },
+                h('span', { class: 'links-panel__from', text: l.posts.length === 1 ? 'Posted in' : `Posted ${l.posts.length} times:` }),
+                l.posts.slice(0, LINK_POSTS_SHOWN).map((no) =>
+                  h('button', { type: 'button', class: 'links-panel__post', 'data-key': `${k}links-post-${i}-${no}`, title: `Go to No. ${no}`, onclick: (e) => jumpTo(e.currentTarget, no), text: `>>${no}` }),
+                ),
+                more > 0 ? h('span', { class: 'links-panel__from', text: `and ${more} more` }) : null,
+              ),
+            );
+          })
+        : [h('li', { class: 'rail__empty', text: all.length ? 'No link matches.' : 'No links in this thread.' })]),
+    );
+  };
+  fill();
+  return h(
+    'section',
+    { class: 'links-panel', id: `${k}links-panel`, 'data-thread-links': '', 'aria-label': 'Links in this thread' },
+    h(
+      'div',
+      { class: 'links-panel__head' },
+      h('strong', { text: all.length === 1 ? 'One link in this thread' : `${all.length} links in this thread` }),
+      all.length >= LINKS_SEARCH_FROM
+        ? h('input', {
+            type: 'search',
+            class: 'input links-panel__search',
+            placeholder: 'Find a link',
+            'aria-label': 'Find a link',
+            value: query,
+            'data-key': `${k}links-search`,
+            oninput: (e) => {
+              linksQuery.set(key, e.target.value);
+              fill();
+            },
+          })
+        : null,
+      all.length
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn--sm btn--ghost',
+              'data-key': `${k}links-copy`,
+              onclick: async () => toast((await copyText(matchLinks(all, linksQuery.get(key) || '').map((l) => l.href).join('\n'))) ? 'Links copied' : 'Couldn’t copy the links.'),
+            },
+            icon('copy'),
+            'Copy all',
+          )
+        : null,
+    ),
+    listEl,
+  );
+}
+
 /** A thread's control bar: Update, Watch, Reply, Gallery, Save, the unread
  *  jump, the highlighted ID, replies to you, the stats line. */
 function threadTools(o, frozen) {
@@ -687,6 +856,13 @@ function threadTools(o, frozen) {
       ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}thread-reply`, title: 'Reply (R)', 'aria-keyshortcuts': 'R', onclick: () => o.onReply(), ...pastaEvents(o.onPastas) }, icon('reply'), 'Reply')
       : null,
     o.onGallery ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}thread-gallery`, title: 'Gallery (G)', onclick: o.onGallery }, icon('grid'), 'Gallery') : null,
+    linksButton(o),
+    o.onSummarise
+      ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}thread-summarise`, title: 'Summarise this thread with the assistant (opens Ask beside it)', onclick: o.onSummarise }, icon('sparkle'), 'Summarise')
+      : null,
+    o.onNotify && !frozen
+      ? h('button', { type: 'button', class: 'btn', 'data-key': `${keyPrefix}thread-notify`, title: 'Be told when a new post in this thread matches what you write', onclick: o.onNotify }, icon('bell'), 'Notify me…')
+      : null,
     o.onLayout ? layoutButton(o) : null,
     o.save ? saveControls({ ...o.save, keyPrefix }) : null,
     offline ? h('span', { class: 'pill pill--saved', text: offline.savedAt ? `Saved copy · ${savedDate(offline.savedAt)}` : 'Saved copy' }) : null,
@@ -768,6 +944,8 @@ export function threadView(raw) {
   out.append(threadTools(o, frozen));
   const status = statusLine(entry, 'thread');
   if (status) out.append(status);
+  const linksEl = linksPanel(o);
+  if (linksEl) out.append(linksEl);
   const openArchive = o.cross?.open || null;
   if (entry?.status === 'error') out.append(errorBox(entry, 'thread', o.onRefresh, keyPrefix, archiveLine(o.archive, openArchive, keyPrefix)));
   if (!entry?.posts) {
@@ -1000,6 +1178,13 @@ export function threadView(raw) {
     if (oldStatus && nextStatus) oldStatus.replaceWith(nextStatus);
     else if (oldStatus) oldStatus.remove();
     else if (nextStatus) bar?.after(nextStatus);
+    // the Links panel, open: the new posts' links too (its search box keeps the focus)
+    const oldLinks = out.querySelector(':scope > [data-thread-links]');
+    if (oldLinks && !oldLinks.contains(document.activeElement)) {
+      const nextLinks = linksPanel(n);
+      if (nextLinks) oldLinks.replaceWith(nextLinks);
+      else oldLinks.remove();
+    }
     return true;
   };
   updaters.set(out, update);

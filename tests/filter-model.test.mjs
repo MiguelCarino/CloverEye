@@ -217,7 +217,7 @@ test('repliesToYou: posts quoting yours, not your own; youSet per board', () => 
 test('fieldLabel names each field', () => {
   assert.equal(F.fieldLabel('md5'), 'File MD5');
   assert.equal(F.fieldLabel('nope'), 'nope');
-  assert.deepEqual(F.FILTER_ACTIONS.map((a) => a.value), ['hide', 'discard', 'highlight']);
+  assert.deepEqual(F.FILTER_ACTIONS.map((a) => a.value), ['hide', 'discard', 'highlight', 'notify']);
 });
 
 test('discard: wins over hide and highlight, and is a hidden mark that is gone', () => {
@@ -391,4 +391,48 @@ test('board extras: 4chan Pass year, /f/ categories, and the flags to pick from'
   assert.deepEqual(onMlp, [{ kind: 'board', board: 'mlp', code: '4CC', name: 'Pony & co' }], 'no country flags on /mlp/');
   assert.ok(F.flagChoices(boards, []).some((c) => c.kind === 'country'));
   assert.deepEqual(F.boardFeatures(boards).map((f) => f.board), ['pol', 'mlp']);
+});
+
+test('Any / All lines: one text per line, plain text only', () => {
+  const c = (f) => F.compileFilters([F.normalizeFilter({ id: 'a', field: 'com', boards: [], action: 'hide', ...f })], 'g');
+  const p = post({ com: 'Linux on a ThinkPad' });
+  assert.equal(F.classifyPost(c({ pattern: 'bsd\nthinkpad', words: 'any' }), p), 'hide');
+  assert.equal(F.classifyPost(c({ pattern: 'bsd\nthinkpad', words: 'all' }), p), null);
+  assert.equal(F.classifyPost(c({ pattern: 'linux\n  thinkpad \n\n', words: 'all' }), p), 'hide');
+  assert.equal(F.classifyPost(c({ pattern: 'bsd\nthinkpad' }), p), null, 'one text: the newline is part of it');
+  // stored tidy: trimmed lines, no empty ones; regex ignores it
+  assert.equal(F.normalizeFilter({ field: 'com', pattern: ' a \n\n b ', words: 'any' }).pattern, 'a\nb');
+  assert.equal(F.normalizeFilter({ field: 'com', pattern: 'a|b', regex: true, words: 'any' }).words, undefined);
+  assert.equal(F.normalizeFilter({ field: 'com', pattern: 'a', words: 'nope' }).words, undefined);
+  // exact fields: any line, whole
+  const n = F.compileFilters([F.normalizeFilter({ id: 'n', field: 'name', pattern: 'bob\nalice', words: 'any', boards: [] })], 'g');
+  assert.equal(F.classifyPost(n, post({ name: 'Alice' })), 'hide');
+  assert.equal(F.classifyPost(n, post({ name: 'Alicia' })), null);
+  assert.deepEqual(F.wordsOf(' a \n\nb\n'), ['a', 'b']);
+  assert.match(F.filterProblem({ pattern: Array.from({ length: F.MAX_WORDS + 1 }, (_, i) => `w${i}`).join('\n'), words: 'any' }), /At most/);
+});
+
+test('one thread: a filter of a thread matches only its posts, and needs its one board', () => {
+  const f = F.normalizeFilter({ id: 't', field: 'com', pattern: 'x', boards: ['g'], thread: 100, action: 'highlight' });
+  assert.equal(f.thread, 100);
+  assert.equal(F.normalizeFilter({ field: 'com', pattern: 'x', boards: ['g', 'v'], thread: 100 }).thread, undefined, 'two boards: no thread');
+  assert.equal(F.normalizeFilter({ field: 'com', pattern: 'x', boards: [], thread: 100 }).thread, undefined);
+  const c = F.compileFilters([f], 'g');
+  assert.equal(F.classifyPost(c, { no: 101, resto: 100, com: 'x' }), 'highlight');
+  assert.equal(F.classifyPost(c, { no: 100, resto: 0, com: 'x' }), 'highlight', 'its OP');
+  assert.equal(F.classifyPost(c, { no: 201, resto: 200, com: 'x' }), null, 'another thread');
+  assert.equal(F.classifyPost(c, { no: 200, resto: 0, com: 'x' }), null, 'another catalog thread');
+  // the same text on another thread is another filter
+  const s = F.addFilter({ filters: [f] }, { ...f, id: undefined, thread: 200 });
+  assert.equal(s.filters.length, 2);
+});
+
+test('Notify: drawn as a highlight; needs some boards, at most MAX_NOTIFY_BOARDS', () => {
+  const f = F.normalizeFilter({ id: 'n', field: 'com', pattern: 'linux', boards: ['g'], action: 'notify' });
+  assert.equal(f.action, 'notify');
+  assert.equal(F.classifyPost(F.compileFilters([f], 'g'), post({ com: 'Linux' })), 'highlight');
+  assert.match(F.filterProblem({ pattern: 'x', action: 'notify', boards: [] }), /Notify needs a board/);
+  assert.match(F.filterProblem({ pattern: 'x', action: 'notify', boards: Array.from({ length: F.MAX_NOTIFY_BOARDS + 1 }, (_, i) => `b${i}`) }), /at most/);
+  assert.equal(F.filterProblem({ pattern: 'x', action: 'notify', boards: ['g'] }), '');
+  assert.equal(F.filterProblem({ pattern: 'x', action: 'hide', boards: [] }), '', 'other actions: every board is fine');
 });
