@@ -33,7 +33,7 @@ import * as SM from './stats-model.js';
 import { createStats } from './stats.js';
 import { statsView, statusText, FOURSTATS_URL } from './stats-view.js';
 import { askView, newAsk, stopAsk } from './ai-view.js';
-import { aiReady } from './ai-model.js';
+import { aiReady, extraPort } from './ai-model.js';
 import { idleDetect, runDetect, runMemory, unloadModel } from './ai-setup-view.js';
 import { openLogDialog } from './log-dialog.js';
 import { createLibrary } from './library.js';
@@ -3105,7 +3105,7 @@ export function openShell({
     let windowTitle;
     if (v.kind === 'settings') {
       if (st.aiDetect.status === 'idle') {
-        queueMicrotask(() => runDetect(bridge, st.aiDetect, settings.ai?.kind === 'custom' ? settings.ai.port : 0, redrawSettings).then(() => runMemory(bridge, st.aiDetect, settings.ai, redrawSettings)));
+        queueMicrotask(() => runDetect(bridge, st.aiDetect, extraPort(settings.ai), redrawSettings).then(() => runMemory(bridge, st.aiDetect, settings.ai, redrawSettings)));
       }
       title = [h('span', { class: 'centre__title-text', text: 'Settings' })];
       windowTitle = 'Settings';

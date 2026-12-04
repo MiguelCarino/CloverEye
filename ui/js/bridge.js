@@ -488,7 +488,7 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
   };
   let statsMemory = {};
   const aiJobs = new Map(); // mock answers under way → stopped
-  const aiLoadedModels = new Set(); // models the mock Ollama holds in memory
+  const aiLoadedModels = new Set(); // models the mock servers hold in memory
   const seeded = new Set();
   const readStats = (kind) => {
     try {
@@ -987,12 +987,19 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       return mockDetail;
     },
     // Ask: ?mock-ai=none (no server running), below (no server, a small
-    // computer), fail (the server refuses). Otherwise Ollama with two models,
-    // and answers that cite the first posts they were given.
+    // computer), fail (the server refuses). Otherwise llama.cpp's server in
+    // router mode (one model sees pictures) and Ollama, and answers that cite
+    // the first posts they were given.
     async aiDetect() {
       await sleep(delay);
       const specs = mock.ai === 'below' ? { ramGb: 8, vramGb: 0, gpu: '', unified: false } : { ramGb: 32, vramGb: 12, gpu: MOCK_GPU, unified: false };
-      const servers = mock.ai === 'none' || mock.ai === 'below' ? [] : [{ kind: 'ollama', port: 11434, models: ['llama3.1:8b', 'qwen2.5:7b', 'llava:7b', 'nomic-embed-text'] }];
+      const servers =
+        mock.ai === 'none' || mock.ai === 'below'
+          ? []
+          : [
+              { kind: 'llamacpp', port: 8080, models: ['Meta-Llama-3.1-8B-Instruct', 'gemma-3-4b-it', 'nomic-embed-text'], vision: ['gemma-3-4b-it'] },
+              { kind: 'ollama', port: 11434, models: ['llama3.1:8b', 'qwen2.5:7b', 'llava:7b', 'nomic-embed-text'], vision: [] },
+            ];
       return { servers, specs };
     },
     aiChat({ id, model, messages }, onEvent) {
@@ -1025,14 +1032,16 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
     aiStop(id) {
       if (aiJobs.has(id)) aiJobs.set(id, true);
     },
-    // Ollama holds a model in memory once asked; the others cannot be asked
+    // llama.cpp (router mode) and Ollama hold a model in memory once asked;
+    // only Ollama says how big; the others cannot be asked
     async aiLoaded(kind) {
       await sleep(Math.min(delay, 100));
+      if (kind === 'llamacpp') return { supported: true, models: [...aiLoadedModels].map((name) => ({ name })) };
       return kind === 'ollama' ? { supported: true, models: [...aiLoadedModels].map((name) => ({ name, gb: 5.6, vramGb: 5.1 })) } : { supported: false, models: [] };
     },
     async aiUnload(kind, _port, model) {
       await sleep(Math.min(delay, 100));
-      if (kind !== 'ollama') return { supported: false, unloaded: false };
+      if (kind !== 'ollama' && kind !== 'llamacpp') return { supported: false, unloaded: false };
       const was = aiLoadedModels.delete(model);
       return { supported: true, unloaded: was, name: model };
     },

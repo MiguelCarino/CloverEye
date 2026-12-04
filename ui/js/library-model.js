@@ -540,9 +540,10 @@ export function suggestTags(e, max = 6) {
 
 // ------------------------------------------------------- the assistant
 
-/** Models that can look at pictures, by name (the servers do not say). */
-export function visionModels(models) {
-  return (models || []).filter((m) => /llava|vision|moondream|bakllava|minicpm-v|qwen2\.5-?vl|qwen-?vl|qwen3-?vl|gemma3|pixtral|llama4|mistral-small3\.[12]/i.test(m));
+/** Models that can look at pictures: those the server says do (llama.cpp
+ *  does: `said`), and others known by name. */
+export function visionModels(models, said = []) {
+  return (models || []).filter((m) => (Array.isArray(said) && said.includes(m)) || /llava|vision|moondream|bakllava|minicpm-v|qwen2\.5-?vl|qwen-?vl|qwen3-?vl|gemma-?3|pixtral|llama4|mistral-small3\.[12]/i.test(m));
 }
 
 export const AI_TAG_PROMPT =

@@ -117,6 +117,7 @@ test('tag suggestions from the thread, minus common words and tags it has', () =
 
 test('the assistant: picture models by name, messages per server, tags from the answer', () => {
   assert.deepEqual(L.visionModels(['llama3.1:8b', 'llava:7b', 'gemma3:4b', 'qwen2.5vl:7b', 'nomic-embed-text', 'moondream']), ['llava:7b', 'gemma3:4b', 'qwen2.5vl:7b', 'moondream']);
+  assert.deepEqual(L.visionModels(['Meta-Llama-3.1-8B-Instruct', 'my-own-vlm', 'gemma-3-4b-it'], ['my-own-vlm']), ['my-own-vlm', 'gemma-3-4b-it'], 'what llama.cpp says, and names');
   assert.deepEqual(L.aiTagMessages('ollama', 'QUJD')[0].images, ['QUJD']);
   assert.equal(L.aiTagMessages('lmstudio', 'QUJD')[0].content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
   assert.deepEqual(L.parseAiTags('Tags: Smug Frog, reaction,  green\n- pepe\n1. meme'), ['smug-frog', 'reaction', 'green', 'pepe', 'meme']);

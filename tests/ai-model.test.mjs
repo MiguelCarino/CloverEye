@@ -175,10 +175,27 @@ test('the messages: rules, earlier turns (two), the posts and the question', () 
   assert.ok(postBlock({ board: 'g', thread: 1, no: 2, op: false, sub: '', text: 'y'.repeat(5000), time: 0 }).length < 1600);
 });
 
+test('llama.cpp first: kinds, ports, setup commands per system', () => {
+  assert.equal(A.AI_KINDS[0], 'llamacpp');
+  assert.equal(A.extraPort({ kind: 'llamacpp', port: 8080 }), 0, 'its usual port is looked at anyway');
+  assert.equal(A.extraPort({ kind: 'llamacpp', port: 8090 }), 8090);
+  assert.equal(A.extraPort({ kind: 'custom', port: 8000 }), 8000);
+  assert.equal(A.extraPort({ kind: 'ollama', port: 11434 }), 0);
+  assert.equal(A.extraPort({ kind: '', port: 0 }), 0);
+  assert.equal(A.osOf('Linux x86_64', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'), 'linux', 'WebKitGTK says Mac in its user agent');
+  assert.equal(A.osOf('MacIntel', ''), 'mac');
+  assert.equal(A.osOf('Win32', ''), 'windows');
+  assert.equal(A.osOf('', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
+  for (const os of ['linux', 'mac', 'windows']) assert.match(A.LLAMA_INSTALL[os], /llama/);
+  assert.match(A.LLAMA_RUN, /^llama-server -hf \S+GGUF/);
+});
+
 test('the browser preview streams an answer that cites, and Stop stops it', async () => {
   const b = createBridge({ mock: { delayMs: 0 } });
   const r = await b.aiDetect();
-  assert.equal(r.servers[0].kind, 'ollama');
+  assert.equal(r.servers[0].kind, 'llamacpp', 'llama.cpp first');
+  assert.deepEqual(r.servers[0].vision, ['gemma-3-4b-it']);
+  assert.equal(r.servers[1].kind, 'ollama');
   const got = [];
   await new Promise((done) => b.aiChat({ id: 'a', messages: [{ content: '[/g/ No.123 (OP of thread 123)]' }] }, (e) => (got.push(e), e.type !== 'text' && done())));
   assert.equal(got.at(-1).type, 'done');
@@ -195,7 +212,10 @@ test('the browser preview holds a model once asked, and unloads only what it hol
   assert.equal((await b.aiLoaded('ollama', 11434)).models[0].name, 'llama3.1:8b');
   assert.equal((await b.aiUnload('ollama', 11434, 'llama3.1:8b')).unloaded, true);
   assert.equal((await b.aiUnload('ollama', 11434, 'llama3.1:8b')).unloaded, false, 'not in memory any more');
-  assert.equal((await b.aiLoaded('lmstudio', 1234)).supported, false, 'only Ollama can be asked');
+  await new Promise((done) => b.aiChat({ id: 'd', kind: 'llamacpp', model: 'gemma-3-4b-it', messages: [] }, (e) => e.type !== 'text' && done()));
+  assert.deepEqual((await b.aiLoaded('llamacpp', 8080)).models, [{ name: 'gemma-3-4b-it' }], 'llama.cpp says what, not how big');
+  assert.equal((await b.aiUnload('llamacpp', 8080, 'gemma-3-4b-it')).unloaded, true);
+  assert.equal((await b.aiLoaded('lmstudio', 1234)).supported, false, 'only llama.cpp and Ollama can be asked');
   assert.equal((await b.aiUnload('lmstudio', 1234, 'x')).supported, false);
 });
 

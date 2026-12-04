@@ -4,7 +4,7 @@
 // they do not rebuild it), so a search being typed is never wiped.
 
 import * as L from './library-model.js';
-import { aiReady } from './ai-model.js';
+import { aiReady, LLAMA_VISION } from './ai-model.js';
 import { h, icon, clear, toast } from './dom.js';
 import { confirmDialog } from './offline.js';
 import { formatBytes } from './render.js';
@@ -237,13 +237,13 @@ export function createLibraryView(o) {
       Promise.resolve(o.bridge.aiDetect?.(a.port))
         .then((r) => {
           const server = r?.servers?.find((s) => s.kind === a.kind && s.port === a.port) || r?.servers?.[0];
-          visionModels = L.visionModels(server?.models || []);
+          visionModels = L.visionModels(server?.models || [], server?.vision);
           draw();
         })
         .catch(() => {});
     }
     if (!visionModels.length) {
-      return h('span', { class: 'field__hint', title: 'For example: ollama pull llava', text: 'AI tags need a model that sees pictures (llava, gemma3, qwen2.5vl…).' });
+      return h('span', { class: 'field__hint', title: `For example: ${LLAMA_VISION}`, text: 'AI tags need a model that sees pictures (gemma3, qwen2.5vl, llava…).' });
     }
     return select('library-vision', 'Picture model for AI tags', '', [['', 'AI tags: choose a model…'], ...visionModels.map((m) => [m, m])], (m) => {
       const s = o.getSettings();

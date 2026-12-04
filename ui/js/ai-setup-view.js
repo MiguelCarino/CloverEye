@@ -10,14 +10,25 @@ import { t } from './i18n.js';
 import { log } from './log.js';
 import { errorKind } from './log-model.js';
 
-const PULL = 'ollama pull llama3.1:8b';
+function command(text, key) {
+  return h(
+    'div',
+    { class: 'command' },
+    h('code', { translate: 'no', text }),
+    h('button', { type: 'button', class: 'btn btn--sm', 'data-key': key, onclick: async () => toast((await copyText(text)) ? 'Command copied' : 'Copy failed: select the text instead') }, icon('copy'), 'Copy'),
+  );
+}
+
+/** Servers that can say what they hold in memory, and unload it. */
+const ASKABLE = new Set(['llamacpp', 'ollama']);
 
 /** The detection state both places keep: { status, servers, specs, error,
  *  memory }; memory is what the chosen server holds now ({ status,
  *  supported, models }). */
 export const idleDetect = () => ({ status: 'idle', servers: [], specs: null, error: '', memory: { status: 'idle', supported: false, models: [] } });
 
-/** Asks the chosen server what it holds in memory (Ollama only can say). */
+/** Asks the chosen server what it holds in memory (llama.cpp's router mode
+ *  and Ollama can say). */
 export async function runMemory(bridge, detect, ai, after) {
   if (!bridge?.aiLoaded || !ai?.kind || !ai.port) return;
   detect.memory = { ...detect.memory, status: 'checking' };
@@ -33,10 +44,11 @@ export async function runMemory(bridge, detect, ai, after) {
   after();
 }
 
-const sameModel = (a, b) => (a.includes(':') ? a : `${a}:latest`) === (b.includes(':') ? b : `${b}:latest`);
+/** The same model? Ollama's "llama3.1" is "llama3.1:latest". */
+const sameModel = (kind, a, b) => (kind === 'ollama' ? (a.includes(':') ? a : `${a}:latest`) === (b.includes(':') ? b : `${b}:latest`) : a === b);
 
-/** Frees the memory the chosen model holds. Only Ollama can be asked; the
- *  others are unloaded in their own app. { result: 'unloaded' | 'absent' |
+/** Frees the memory the chosen model holds. llama.cpp's router mode and
+ *  Ollama can be asked; the others are unloaded in their own app. { result: 'unloaded' | 'absent' |
  *  'unsupported' | 'error' | 'none', text } */
 export async function unloadModel(bridge, ai) {
   const label = A.AI_KIND_LABELS[ai?.kind] || 'The model server';
@@ -45,7 +57,7 @@ export async function unloadModel(bridge, ai) {
   try {
     const r = await bridge.aiUnload(ai.kind, ai.port, ai.model);
     end({ server: String(ai.kind), model: String(ai.model), result: !r?.supported ? 'unsupported' : r.unloaded ? 'unloaded' : 'absent' });
-    if (!r?.supported) return { result: 'unsupported', text: t('{0} keeps its models itself: unload it there.', label) };
+    if (!r?.supported) return { result: 'unsupported', text: ai.kind === 'llamacpp' ? t('llama.cpp’s server keeps its model until it stops. Started with --models-dir, it can unload models when asked.') : t('{0} keeps its models itself: unload it there.', label) };
     return r.unloaded
       ? { result: 'unloaded', text: t('Unloaded {0}: its memory is free again.', r.name || ai.model) }
       : { result: 'absent', text: t('{0} was not in memory.', ai.model) };
@@ -59,20 +71,32 @@ function memoryEl(ai, detect, onUnload) {
   if (!ai.kind || !ai.model) return null;
   const label = A.AI_KIND_LABELS[ai.kind] || ai.kind;
   const m = detect.memory || {};
-  if (ai.kind !== 'ollama') {
-    return h('p', { class: 'field__hint', 'data-key': 'ai-memory', text: ai.kind === 'llamacpp' ? 'llama.cpp’s server keeps its model in memory until the server is stopped.' : `${label} keeps the model in memory. To free it, unload the model in ${label}.` });
+  // llama.cpp started with one model (not router mode) can't be asked
+  const single = ai.kind === 'llamacpp' && m.status === 'done' && !m.supported;
+  if (!ASKABLE.has(ai.kind) || single) {
+    return h('p', {
+      class: 'field__hint',
+      'data-key': 'ai-memory',
+      text: single
+        ? 'llama.cpp’s server keeps its model in memory until the server is stopped. Started with --models-dir (router mode), it loads models when asked and can unload them here.'
+        : `${label} keeps the model in memory. To free it, unload the model in ${label}.`,
+    });
   }
-  const here = (m.models || []).find((x) => sameModel(x.name, ai.model));
+  const here = (m.models || []).find((x) => sameModel(ai.kind, x.name, ai.model));
   const line =
     m.status === 'checking' || m.status === 'idle'
-      ? 'Checking what Ollama holds in memory…'
+      ? `Checking what ${label} holds in memory…`
       : m.status === 'error'
-        ? 'Couldn’t ask Ollama what it holds in memory.'
+        ? `Couldn’t ask ${label} what it holds in memory.`
         : here
           ? here.vramGb
             ? `${here.name} is in memory: ${here.gb} GB, ${here.vramGb} GB of it on the graphics card.`
-            : `${here.name} is in memory: ${here.gb} GB.`
-          : 'The model is not in memory. Ollama loads it when you ask, and frees it by itself after 5 minutes unused.';
+            : here.gb
+              ? `${here.name} is in memory: ${here.gb} GB.`
+              : `${here.name} is in memory.`
+          : ai.kind === 'ollama'
+            ? 'The model is not in memory. Ollama loads it when you ask, and frees it by itself after 5 minutes unused.'
+            : 'The model is not in memory. llama.cpp loads it when you ask.';
   return h(
     'div',
     { class: 'field' },
@@ -115,7 +139,7 @@ export async function runDetect(bridge, detect, port, after) {
 
 const fmtGb = (n) => (Number(n) >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
 
-function verdictEl(detect, servers) {
+function verdictEl(detect, servers, os) {
   if (detect.status === 'checking' || detect.status === 'idle') {
     return h('p', { class: 'state-line', role: 'status' }, icon('refresh'), 'Looking for a model server on this computer…');
   }
@@ -123,9 +147,15 @@ function verdictEl(detect, servers) {
   const v = A.recommend(detect.specs, servers);
   const sp = detect.specs || {};
   if (v === 'ready') {
-    const names = [...new Set(servers.filter((s) => A.chatModels(s.models).length).map((s) => A.AI_KIND_LABELS[s.kind] || s.kind))].join(', ');
+    const kinds = [...new Set(servers.filter((s) => A.chatModels(s.models).length).map((s) => A.AI_KIND_LABELS[s.kind] || s.kind))];
+    const names = kinds.join(', ');
     const n = servers.reduce((c, s) => c + A.chatModels(s.models).length, 0);
-    const line = n === 1 ? `${names} is running with one model to choose from.` : `${names} is running with ${n} models to choose from.`;
+    const line =
+      kinds.length > 1
+        ? `Model servers running: ${names}. ${n} models to choose from.`
+        : n === 1
+          ? `${names} is running with one model to choose from.`
+          : `${names} is running with ${n} models to choose from.`;
     return h('div', { class: 'callout callout--ok', 'data-key': 'ai-verdict', 'data-verdict': v }, icon('check'), h('div', {}, h('strong', { text: 'Recommended for this computer' }), h('p', { text: line })));
   }
   const ram = fmtGb(sp.ramGb);
@@ -140,13 +170,11 @@ function verdictEl(detect, servers) {
         'div',
         {},
         h('strong', { text: 'This computer can run a local model' }),
-        h('p', { text: `It has ${specText}, but no model server is running. To use the assistant, install Ollama (ollama.com) and download a model, then press Look again:` }),
-        h(
-          'div',
-          { class: 'command' },
-          h('code', { translate: 'no', text: PULL }),
-          h('button', { type: 'button', class: 'btn btn--sm', 'data-key': 'ai-copy-pull', onclick: async () => toast((await copyText(PULL)) ? 'Command copied' : 'Copy failed: select the text instead') }, icon('copy'), 'Copy'),
-        ),
+        h('p', { text: `It has ${specText}, but no model server is running. To use the assistant, install llama.cpp, start its server with a model (downloaded the first time, about 5 GB), then press Look again:` }),
+        command(A.LLAMA_INSTALL[os], 'ai-copy-install'),
+        os === 'linux' ? h('p', { class: 'field__hint', text: 'That is for Fedora. Elsewhere: brew install llama.cpp, or a release from github.com/ggml-org/llama.cpp.' }) : null,
+        command(A.LLAMA_RUN, 'ai-copy-run'),
+        h('p', { class: 'field__hint', text: 'Already have Ollama, LM Studio or Jan? CloverEye finds them too.' }),
       ),
     );
   }
@@ -167,7 +195,7 @@ function verdictEl(detect, servers) {
  * @param {(ai: object) => void} [o.onUnload]  frees the model's memory (also when switched off)
  * @param {boolean} [o.full]        Settings: how much a question reads, another port, memory
  */
-export function assistantControls({ ai, detect, onChange, onDetect, onUnload = null, full = false }) {
+export function assistantControls({ ai, detect, onChange, onDetect, onUnload = null, full = false, os = A.osOf(globalThis.navigator?.platform, globalThis.navigator?.userAgent) }) {
   const servers = detect.status === 'done' ? detect.servers : [];
   const options = servers.flatMap((s) => A.chatModels(s.models).map((model) => ({ kind: s.kind, port: s.port, model })));
   const current = options.find((x) => x.kind === ai.kind && x.port === ai.port && x.model === ai.model);
@@ -184,7 +212,7 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
         max: 65535,
         inputmode: 'numeric',
         placeholder: '8000',
-        value: ai.kind === 'custom' && ai.port ? String(ai.port) : '',
+        value: A.extraPort(ai) ? String(ai.port) : '',
         'data-key': 'ai-port',
       })
     : null;
@@ -202,7 +230,7 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
   return h(
     'div',
     { class: 'ai-controls' },
-    verdictEl(detect, servers),
+    verdictEl(detect, servers, os),
     h(
       'div',
       { class: 'switch-row' },
@@ -251,7 +279,7 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
             },
             current ? null : h('option', { value: '', text: ai.model ? `${ai.model} (not found now)` : 'Choose a model', selected: true, disabled: true }),
             options.map((x, i) =>
-              h('option', { value: String(i), selected: x === current, translate: 'no', text: `${x.model} · ${A.AI_KIND_LABELS[x.kind] || x.kind}${x.kind === 'custom' ? ` :${x.port}` : ''}` }),
+              h('option', { value: String(i), selected: x === current, translate: 'no', text: `${x.model} · ${A.AI_KIND_LABELS[x.kind] || x.kind}${A.extraPort(x) ? ` :${x.port}` : ''}` }),
             ),
           ),
           h('p', { class: 'field__hint', text: 'A model of 7 or 8 billion parameters answers well; smaller ones are faster but miss more.' }),
@@ -287,7 +315,7 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
           { class: 'field' },
           h('label', { class: 'field__label', for: 'aiPort', text: 'Another server on this computer (port)' }),
           portBox,
-          h('p', { class: 'field__hint', text: 'Ollama, LM Studio, llama.cpp and Jan are found on their usual ports. A server elsewhere on this computer that speaks the OpenAI API: enter its port and press Look again.' }),
+          h('p', { class: 'field__hint', text: 'llama.cpp, Ollama, LM Studio and Jan are found on their usual ports. A server elsewhere on this computer that speaks the OpenAI API (llama.cpp’s server on another port, say): enter its port and press Look again.' }),
         )
       : null,
     full && ai.enabled && onUnload ? memoryEl(ai, detect, onUnload) : null,
