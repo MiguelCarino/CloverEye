@@ -56,7 +56,17 @@ install -Dm0644 %{_sourcedir}/README.md %{buildroot}%{_docdir}/%{name}/README.md
 %{_datadir}/icons/hicolor/*/apps/clovereye.png
 
 %changelog
-* Tue Nov 17 2026 MiguelCarino <miguel.carino1994@outlook.com> - 0.1.5-1
+* Mon Dec 07 2026 MiguelCarino <miguel.carino1994@outlook.com> - 0.1.5-1
+- Notify filters: alerts in the sidebar and desktop notifications when a
+  new thread or post matches, on up to 10 boards or in one thread.
+- A thread's Links panel lists every address posted in it; Summarise asks
+  the local assistant for a summary of the thread.
+- The assistant looks for llama.cpp's server first; in router mode it shows
+  what is in memory and can unload it. Ollama, LM Studio and Jan still work.
+- All favourites: one grid merging every favourite board's catalog.
+- YouTube embeds play in a native player view; green and pink video fixed;
+  videos that can't play say so.
+- Detailed logs for every feature (Settings > Diagnostics); pastas grid.
 - Tabs in each pane: Ctrl+click or middle-click opens a background tab;
   Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab and Ctrl+1-9.
 - Threads can show their posts in columns that scroll sideways (L).
