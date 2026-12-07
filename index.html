@@ -69,17 +69,17 @@
         <li>Want to post? Reply opens the site’s own form in its own window, with the site’s own captcha. CloverEye never touches it.</li>
       </ul>
 
-      <p class="version">Version <strong>0.1.4</strong> · AGPL-3.0</p>
+      <p class="version">Version <strong>0.1.5</strong> · AGPL-3.0</p>
 
       <!-- Each system opens a dialog: a command to paste in a terminal, or the
            file itself, for the chosen architecture. Without JavaScript the
            links go to the release page. -->
       <div class="downloads">
-        <a class="dl-btn recommended" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4" data-dialog="linuxDialog" aria-haspopup="dialog" aria-controls="linuxDialog">
+        <a class="dl-btn recommended" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="linuxDialog" aria-haspopup="dialog" aria-controls="linuxDialog">
           <b><i class="fab fa-linux" aria-hidden="true"></i> Linux</b><span class="fmt">.rpm · .deb · AppImage</span></a>
-        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4" data-dialog="windowsDialog" aria-haspopup="dialog" aria-controls="windowsDialog">
+        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="windowsDialog" aria-haspopup="dialog" aria-controls="windowsDialog">
           <b><i class="fab fa-windows" aria-hidden="true"></i> Windows</b><span class="fmt">10 · 11 · x64 · ARM64</span></a>
-        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4" data-dialog="macDialog" aria-haspopup="dialog" aria-controls="macDialog">
+        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="macDialog" aria-haspopup="dialog" aria-controls="macDialog">
           <b><i class="fab fa-apple" aria-hidden="true"></i> macOS</b><span class="fmt">Apple silicon · Intel</span></a>
         <a class="dl-btn" href="ui/">
           <b>▶ Try it here</b><span class="fmt">in your browser · sample data</span></a>
@@ -94,15 +94,16 @@
     <h2 id="featuresTitle" class="section-title">What it does</h2>
     <ul class="feat-grid">
       <li class="feat"><h3>Catalogs and threads</h3><p>Every thread with its picture; search, sort, hover a thumbnail for the full file. Quote links, replies under each post, videos that play in place.</p></li>
-      <li class="feat"><h3>Panes and windows</h3><p>Up to five catalogs or threads side by side, in one to three rows; any of them in a window of its own.</p></li>
+      <li class="feat"><h3>Panes, tabs and windows</h3><p>Up to five catalogs or threads side by side, in one to three rows, each with its own tabs; any of them in a window of its own. All your favourite boards in one catalog.</p></li>
       <li class="feat"><h3>Thread watcher</h3><p>Unread counts in the sidebar, replies to you marked, and threads flagged when they die or are archived.</p></li>
       <li class="feat"><h3>Replying</h3><p>The site’s own captcha, solved in the form. What you write waits as a pill, file and all, until you post it or delete it.</p></li>
       <li class="feat"><h3>Library</h3><p>Files you save keep their board, thread and post. Tag them, sort them into collections, find look-alikes, import your own folders.</p></li>
       <li class="feat"><h3>Tags</h3><p>Next to the search box: show only what a tag finds, or hide it. Words or flags, on one board or all of yours, with stats.</p></li>
+      <li class="feat"><h3>Alerts</h3><p>Tell it what to watch for, on a few boards or in one thread: matching threads and posts land in Alerts, with a desktop notification.</p></li>
       <li class="feat"><h3>Filters</h3><p>Hide, highlight or discard posts by words, names, IDs, files, capcodes or flags, picked from a list.</p></li>
       <li class="feat"><h3>Gallery and saving</h3><p>A thread’s files one by one, as large as the window allows. Save a thread to read offline, or download all its files.</p></li>
       <li class="feat"><h3>Themes</h3><p>19 of them, the classic board styles among them; text size and density to taste.</p></li>
-      <li class="feat"><h3>Assistant (optional)</h3><p>Ask about what you are reading, answered by a model running on your own computer. Off unless you turn it on.</p></li>
+      <li class="feat"><h3>Assistant (optional)</h3><p>Ask about what you are reading, or have a thread summarised, by a model on your own computer (llama.cpp first). Off unless you turn it on.</p></li>
       <li class="feat"><h3>Polite</h3><p>One request a second at most, threads no more often than every 10 seconds, and “has it changed?” before downloading again.</p></li>
       <li class="feat"><h3>Private</h3><p>No account, no telemetry, no update checks. Work-unsafe boards stay hidden unless you choose to see them.</p></li>
     </ul>
@@ -166,11 +167,11 @@
       <p class="dl-step" id="linuxDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="linuxDialogA" data-var="arch"><button type="button" role="radio" data-val="x86_64" aria-checked="true">x86_64</button><button type="button" role="radio" data-val="aarch64" aria-checked="false">ARM (aarch64)</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="linuxDialogCmd" data-cmd>sudo dnf install https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/clovereye-0.1.4-1.fc44.x86_64.rpm</span></code></div><button type="button" class="copy-btn term-copy" data-copy="linuxDialogCmd" aria-label="Copy the commands">Copy</button></div>
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="linuxDialogCmd" data-cmd>sudo dnf install https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/clovereye-0.1.5-1.fc44.x86_64.rpm</span></code></div><button type="button" class="copy-btn term-copy" data-copy="linuxDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/clovereye-0.1.4-1.fc44.x86_64.rpm"><b>Download the .rpm</b><span class="fmt">clovereye-0.1.4-1.fc44.x86_64.rpm · Fedora 44 · x86_64</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/clovereye-0.1.5-1.fc44.x86_64.rpm"><b>Download the .rpm</b><span class="fmt">clovereye-0.1.5-1.fc44.x86_64.rpm · Fedora 44 · x86_64</span></a></div>
       <p class="small" data-note>dnf downloads it from the release and installs what it needs. For Clip (coming), add Fedora’s ffmpeg-free or RPM Fusion’s ffmpeg.</p>
-      <p class="small">Check downloads against <code>SHA256SUMS</code> on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
     </div>
   </dialog>
 
@@ -185,12 +186,12 @@
       <p class="dl-step" id="windowsDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="windowsDialogA" data-var="arch"><button type="button" role="radio" data-val="x64" aria-checked="true">x64</button><button type="button" role="radio" data-val="arm64" aria-checked="false">ARM64</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="windowsDialogCmd" data-cmd>curl.exe -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/CloverEye-0.1.4-x64-setup.exe
-.\CloverEye-0.1.4-x64-setup.exe</span></code></div><button type="button" class="copy-btn term-copy" data-copy="windowsDialogCmd" aria-label="Copy the commands">Copy</button></div>
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="windowsDialogCmd" data-cmd>curl.exe -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-x64-setup.exe
+.\CloverEye-0.1.5-x64-setup.exe</span></code></div><button type="button" class="copy-btn term-copy" data-copy="windowsDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/CloverEye-0.1.4-x64-setup.exe"><b>Download the installer</b><span class="fmt">CloverEye-0.1.4-x64-setup.exe · Windows 10 · 11 · x64</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-x64-setup.exe"><b>Download the installer</b><span class="fmt">CloverEye-0.1.5-x64-setup.exe · Windows 10 · 11 · x64</span></a></div>
       <p class="small" data-note>Adds WebView2 if the PC lacks it. Not sure which? Settings → System → About → System type says x64 or ARM-based.</p>
-      <p class="small">Check downloads against <code>SHA256SUMS</code> on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
     </div>
   </dialog>
 
@@ -205,17 +206,17 @@
       <p class="dl-step" id="macDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="macDialogA" data-var="arch"><button type="button" role="radio" data-val="aarch64" aria-checked="true">Apple silicon</button><button type="button" role="radio" data-val="x86_64" aria-checked="false">Intel</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="macDialogCmd" data-cmd>curl -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/CloverEye-0.1.4-aarch64.dmg
-hdiutil attach -nobrowse -mountpoint /tmp/clovereye CloverEye-0.1.4-aarch64.dmg
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="macDialogCmd" data-cmd>curl -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-aarch64.dmg
+hdiutil attach -nobrowse -mountpoint /tmp/clovereye CloverEye-0.1.5-aarch64.dmg
 cp -R /tmp/clovereye/CloverEye.app /Applications/
 hdiutil detach /tmp/clovereye
 xattr -dr com.apple.quarantine /Applications/CloverEye.app</span></code></div><button type="button" class="copy-btn term-copy" data-copy="macDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.4/CloverEye-0.1.4-aarch64.dmg"><b>Download the .dmg</b><span class="fmt">CloverEye-0.1.4-aarch64.dmg · Apple silicon · open it, drag CloverEye to Applications</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-aarch64.dmg"><b>Download the .dmg</b><span class="fmt">CloverEye-0.1.5-aarch64.dmg · Apple silicon · open it, drag CloverEye to Applications</span></a></div>
       <p class="small" data-note>Not sure which? Apple menu → About This Mac: “Chip: Apple M…” is Apple silicon, “Processor: Intel” is Intel.</p>
       <p class="small">CloverEye is not notarised by Apple yet, so macOS blocks it the first time. After dragging it to Applications, run once:</p>
       <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="xattrCmd">xattr -dr com.apple.quarantine /Applications/CloverEye.app</span></code></div><button type="button" class="copy-btn term-copy" data-copy="xattrCmd" aria-label="Copy the xattr command">Copy</button></div>
-      <p class="small">Check downloads against <code>SHA256SUMS</code> on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.4">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
     </div>
   </dialog>
 
