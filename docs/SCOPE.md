@@ -51,13 +51,19 @@ Files, so Clip code moves between them freely (§11, D2).
   in once in Settings (D6). Links into an NSFW board while it's off show a
   one-line notice with the switch, not the content.
 - **Catalog**: grid or list; sort by bump order, reply count, creation, last
-  reply; search subject + comment; hide/pin threads.
+  reply; search subject + comment; hide/pin threads; watch a thread from its
+  card (owner request, 18 December 2026).
 - **Thread**: full post rendering (greentext, quotes, spoilers, code tags
   where `code_tags`, math via vendored KaTeX where `math_tags`, country/board
   flags, poster IDs where `user_ids`), **backlinks**, quote previews on hover
   (tap on touch), inline image/video expand, auto-update with conditional
   requests (10 s minimum, backing off to 60 s+ when nothing changes), unread
-  count, last-read line, deleted posts kept and marked.
+  count, last-read line, deleted posts kept and marked. **Ctrl+F filters the
+  thread**: only the posts with the words typed (owner request, 18 December
+  2026).
+- **Tabs**: a pane holds each board, thread or page once (opening it again
+  points at its tab), and a board's tabs carry the board's colour (owner
+  request, 18 December 2026).
 - **Media**: hover preview, inline WebM/MP4 with sound control, **gallery
   mode** (every file in the thread, arrow keys), download one / download all
   (original filenames, throttled to the 1 req/s limit).

@@ -27,6 +27,11 @@ export function isLayoutKey(e) {
   return plain(e) && keyLetter(e) === 'l';
 }
 
+/** Ctrl+F (⌘F on a Mac): filter the thread shown, or search the catalog. */
+export function isFindKey(e) {
+  return Boolean(e && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && keyLetter(e) === 'f');
+}
+
 /** The keyboard's menu key, or Shift+F10: a right-click from the keyboard. */
 export function isMenuKey(e) {
   if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;

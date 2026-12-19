@@ -215,8 +215,15 @@ const hScroll = (page) => page.evaluate(() => document.documentElement.scrollWid
   check('Ctrl+W in a text box closes nothing', (await tabs(page)).panes[0].views.length === before + 1);
   await page.locator('[data-pane="0"] .pane__head').click({ position: { x: 4, y: 4 } });
 
-  // 20 tabs at most, then a toast
-  for (let k = 0; k < 20; k++) await page.keyboard.press('Control+t');
+  // 20 tabs at most, then a toast (Ctrl+T makes no copies: every thread
+  // of the catalog, Ctrl+clicked, then the views Ctrl+T still has)
+  for (const card of await page.locator('[data-pane="0"] .catalog .catalog-card').all()) {
+    if ((await tabs(page)).panes[0].views.length >= 20) break;
+    await card.click({ modifiers: ['Control'] });
+  }
+  for (let k = 0; k < 4; k++) await page.keyboard.press('Control+t');
+  // one more that is not a tab yet: over the limit
+  await page.locator('[data-key="stats"]').click({ button: 'middle' });
   await settle(page, 300);
   t = await tabs(page);
   check('20 tabs at most in a pane', t.panes[0].views.length === 20, String(t.panes[0].views.length));
@@ -258,11 +265,18 @@ const hScroll = (page) => page.evaluate(() => document.documentElement.scrollWid
   await settle(page);
   t = await tabs(page);
   check('a middle click in the sidebar: the same', t.panes[0].views.length === 3 && t.panes[0].views.some((v) => v.kind === 'board'), JSON.stringify(t.panes[0]));
-  // a plain click still navigates the pane
+  // a plain click on what a tab already shows: that tab, never a copy
   await page.locator('[data-key="all-boards"]').click();
   await page.waitForSelector('[data-pane="0"] .board-list');
   t = await tabs(page);
-  check('a plain click goes as before (in the tab shown)', t.panes[0].views.length === 3 && t.panes[0].views[t.panes[0].active].kind === 'boards');
+  check('a plain click on a view a tab has: that tab is shown, no copy', t.panes[0].views.length === 3 && t.panes[0].views[t.panes[0].active].kind === 'boards' && t.panes[0].views.filter((v) => v.kind === 'boards').length === 1, JSON.stringify(t.panes[0]));
+  // a plain click on anything else still navigates the tab shown
+  await page.keyboard.press('Control+1');
+  await page.waitForSelector('[data-pane="0"] .thread .post');
+  await page.locator('[data-key="stats"]').click();
+  await settle(page, 300);
+  t = await tabs(page);
+  check('a plain click goes as before (in the tab shown)', t.panes[0].views.length === 3 && t.panes[0].active === 0 && t.panes[0].views[0].kind === 'stats', JSON.stringify(t.panes[0]));
   // Alt+← goes back in that tab's own history
   await page.keyboard.press('Alt+ArrowLeft');
   await page.waitForSelector('[data-pane="0"] .thread .post');

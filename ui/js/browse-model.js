@@ -174,6 +174,41 @@ export function arrangeCatalog(threads, { query = '', sort = 'bump' } = {}) {
   return list;
 }
 
+// ------------------------------------------------------- the thread filter
+
+/** Lower case, accents gone: "Café" finds "cafe" and the other way round. */
+const fold = (s) =>
+  String(s || '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+
+/** The words of a thread filter (Ctrl+F), folded: a post must have them all. */
+export function findTerms(query) {
+  return fold(query).split(/\s+/).filter(Boolean);
+}
+
+const haystacks = new WeakMap();
+
+/** What the thread filter looks in: the post's No., name, trip, ID,
+ *  subject, comment (as text: >>quotes, greentext) and file name. */
+export function postHaystack(p) {
+  if (!p || typeof p !== 'object') return '';
+  const hit = haystacks.get(p);
+  if (hit !== undefined) return hit;
+  const file = p.filename ? `${decodeEntities(p.filename)}${p.ext || ''}` : '';
+  const text = fold([p.no, decodeEntities(p.name || ''), p.trip, p.id, decodeEntities(p.sub || ''), commentText(p.com || ''), file].filter(Boolean).join('\n'));
+  haystacks.set(p, text);
+  return text;
+}
+
+/** Whether a post has every word of the filter (no words: every post). */
+export function postMatches(p, terms) {
+  if (!terms?.length) return true;
+  const text = postHaystack(p);
+  return terms.every((t) => text.includes(t));
+}
+
 /** Threads the merged board draws at most (a 30-board merge is thousands
  *  of cards); the catalog says how many more there are. */
 export const MERGED_MAX = 1000;

@@ -1282,5 +1282,15 @@
  "llama.cpp’s server keeps its model in memory until the server is stopped. Started with --models-dir (router mode), it loads models when asked and can unload them here.": "llama.cpp のサーバーは、停止するまでモデルをメモリに保持します。--models-dir（ルーターモード）で起動すると、求めに応じてモデルを読み込み、ここから解放できます。",
  "llama.cpp’s server keeps its model until it stops. Started with --models-dir, it can unload models when asked.": "llama.cpp のサーバーは停止するまでモデルを保持します。--models-dir で起動すると、求めに応じてモデルを解放できます。",
  "{0} is in memory.": "{0} はメモリにあります。",
- "Model servers running: {0}. {1} models to choose from.": "動作中のモデルサーバー: {0}。選べるモデルは {1} 個です。"
+ "Model servers running: {0}. {1} models to choose from.": "動作中のモデルサーバー: {0}。選べるモデルは {1} 個です。",
+ "Filter this thread": "このスレッドを絞り込む",
+ "Only the posts with these words (Ctrl+F). Enter: the next one; Esc: close": "これらの語を含む投稿だけ (Ctrl+F)。Enter: 次へ、Esc: 閉じる",
+ "Close the filter": "絞り込みを閉じる",
+ "Close the filter (Esc)": "絞り込みを閉じる (Esc)",
+ "No post matches.": "一致する投稿はありません。",
+ "{0} of {1} posts": "{1} 件中 {0} 件の投稿",
+ "Watch this thread": "このスレッドをウォッチ",
+ "Stop watching this thread": "このスレッドのウォッチをやめる",
+ "Watch “{0}”": "“{0}” をウォッチ",
+ "Stop watching “{0}”": "“{0}” のウォッチをやめる"
 }

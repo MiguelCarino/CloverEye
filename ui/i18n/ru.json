@@ -1282,5 +1282,15 @@
  "llama.cpp’s server keeps its model in memory until the server is stopped. Started with --models-dir (router mode), it loads models when asked and can unload them here.": "Сервер llama.cpp держит модель в памяти, пока его не остановят. Запущенный с --models-dir (режим маршрутизатора), он загружает модели по запросу и может выгружать их отсюда.",
  "llama.cpp’s server keeps its model until it stops. Started with --models-dir, it can unload models when asked.": "Сервер llama.cpp держит модель, пока его не остановят. Запущенный с --models-dir, он может выгружать модели по запросу.",
  "{0} is in memory.": "{0} в памяти.",
- "Model servers running: {0}. {1} models to choose from.": "Запущены серверы моделей: {0}. Моделей на выбор: {1}."
+ "Model servers running: {0}. {1} models to choose from.": "Запущены серверы моделей: {0}. Моделей на выбор: {1}.",
+ "Filter this thread": "Фильтр по треду",
+ "Only the posts with these words (Ctrl+F). Enter: the next one; Esc: close": "Только посты с этими словами (Ctrl+F). Enter: следующий; Esc: закрыть",
+ "Close the filter": "Закрыть фильтр",
+ "Close the filter (Esc)": "Закрыть фильтр (Esc)",
+ "No post matches.": "Нет подходящих постов.",
+ "{0} of {1} posts": "{0} из {1} постов",
+ "Watch this thread": "Отслеживать этот тред",
+ "Stop watching this thread": "Перестать отслеживать этот тред",
+ "Watch “{0}”": "Отслеживать «{0}»",
+ "Stop watching “{0}”": "Перестать отслеживать «{0}»"
 }

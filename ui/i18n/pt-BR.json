@@ -1282,5 +1282,15 @@
  "llama.cpp’s server keeps its model in memory until the server is stopped. Started with --models-dir (router mode), it loads models when asked and can unload them here.": "O servidor do llama.cpp mantém o modelo na memória até ser parado. Iniciado com --models-dir (modo roteador), ele carrega modelos quando pedido e pode descarregá-los aqui.",
  "llama.cpp’s server keeps its model until it stops. Started with --models-dir, it can unload models when asked.": "O servidor do llama.cpp mantém o modelo até ser parado. Iniciado com --models-dir, ele pode descarregar modelos quando pedido.",
  "{0} is in memory.": "{0} está na memória.",
- "Model servers running: {0}. {1} models to choose from.": "Servidores de modelos rodando: {0}. {1} modelos para escolher."
+ "Model servers running: {0}. {1} models to choose from.": "Servidores de modelos rodando: {0}. {1} modelos para escolher.",
+ "Filter this thread": "Filtrar esta thread",
+ "Only the posts with these words (Ctrl+F). Enter: the next one; Esc: close": "Só os posts com estas palavras (Ctrl+F). Enter: o próximo; Esc: fechar",
+ "Close the filter": "Fechar o filtro",
+ "Close the filter (Esc)": "Fechar o filtro (Esc)",
+ "No post matches.": "Nenhum post corresponde.",
+ "{0} of {1} posts": "{0} de {1} posts",
+ "Watch this thread": "Monitorar esta thread",
+ "Stop watching this thread": "Parar de monitorar esta thread",
+ "Watch “{0}”": "Monitorar “{0}”",
+ "Stop watching “{0}”": "Parar de monitorar “{0}”"
 }

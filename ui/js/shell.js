@@ -10,7 +10,7 @@ import { h, clear, icon, toast, restoreScroll, cloverBusy } from './dom.js';
 import * as CM from './columns-model.js';
 import { scrollerOf, axisOfBox, scrollPos, setScroll, isRestoreAnyAxis, isColumnsBox, revealPost, firstPart, fitColumns } from './columns.js';
 import { renderSettings, showSection } from './settings-view.js';
-import { catalogView, mergedLine, threadView, updateThreadView, statusLine, statsLine, markRefresh } from './browse.js';
+import { catalogView, mergedLine, threadView, updateThreadView, openFind, statusLine, statsLine, markRefresh } from './browse.js';
 import * as R from './redraw-model.js';
 import { createComposer } from './compose.js';
 import { galleryItems } from './gallery-model.js';
@@ -517,6 +517,8 @@ export function openShell({
       hiderOf: (no, b) => (st.cats[b]?.threads ? hiderOf(b, st.cats[b].threads, no) : null),
       onRemoveHider: (src, opener) => removeHider(src, opener),
       onHide: (no, b) => toggleHiddenPost(b, no, 'thread'),
+      watched: (no, b) => M.isWatched(settings, b, no),
+      onWatch: (t, b) => toggleWatchThread(b, t.no, t),
       display: settings.display,
     });
   }
@@ -1423,6 +1425,15 @@ export function openShell({
       return;
     }
     const pane = st.panes[i];
+    // What another tab of the pane already shows: that tab, pointed at,
+    // never a second copy of it (back and forward go where they go).
+    const have = record ? T.openIndex(pane.tabs, view, viewKey) : -1;
+    if (have >= 0 && have !== pane.active) {
+      log.info('tabs', 'tab.again', { ...viewFields(view), pane: i, index: have, background: false, shown: false });
+      activateTab(i, have);
+      flashTab(pane, have);
+      return;
+    }
     // the same thread keeps the layout its tab chose (columns-model.js)
     view = CM.carryLayout(pane.view, view);
     const wasRail = st.rail;
@@ -1496,6 +1507,23 @@ export function openShell({
     clickIntent = null;
     const pane = st.panes[Math.max(0, Math.min(i, st.panes.length - 1))];
     if (!pane || !view || pane.motion?.kind === 'closing') return false;
+    // A pane never has the same view twice: the tab it has is pointed at
+    // (and shown, unless the tab was asked for in the background), with
+    // the post to scroll to or the search that came with this one.
+    const have = T.openIndex(pane.tabs, view, viewKey);
+    if (have >= 0) {
+      const at = st.panes.indexOf(pane);
+      const t = pane.tabs[have];
+      if (jump) t.jump = jump;
+      if (query) t.catView.query = query;
+      log.info('tabs', 'tab.again', { ...viewFields(view), pane: at, index: have, background: Boolean(background), shown: have === pane.active });
+      if (have === pane.active) {
+        takeJump(pane);
+        if (jump || query) renderPane(at);
+      } else if (!background) activateTab(at, have);
+      flashTab(pane, have);
+      return true;
+    }
     const tab = newTab(view, tabOf(pane).id);
     if (query) tab.catView.query = query;
     if (jump) tab.jump = jump;
@@ -1633,6 +1661,15 @@ export function openShell({
       at = T.insertIndex(st.panes[i].tabs, st.panes[i].active);
     }
     const pane = st.panes[i];
+    // its view opened again since: that tab, pointed at
+    const have = T.openIndex(pane.tabs, tab.view, viewKey);
+    if (have >= 0) {
+      st.closedTabs = p.stack;
+      log.info('tabs', 'tab.again', { ...viewFields(tab.view), pane: i, index: have, background: false, reopen: true });
+      activateTab(i, have);
+      flashTab(pane, have);
+      return;
+    }
     const r = T.addTab({ tabs: pane.tabs, active: pane.active }, tab, { background: false, at });
     if (!r) {
       log.info('tabs', 'tab.limit', { tabs: pane.tabs.length, reopen: true });
@@ -1650,11 +1687,45 @@ export function openShell({
   }
 
   /** Ctrl+T: a new tab in front, on the active tab's board catalog (or
-   *  where a window starts). */
+   *  where a window starts). A pane has each view once: when that one is a
+   *  tab already, the next of All favourites, where a window starts and
+   *  All boards that is not; all of them open: the first is pointed at. */
   function newTabHere(i = st.focus) {
-    const v = st.panes[i]?.view;
-    const view = v?.kind === 'board' || v?.kind === 'thread' ? { kind: 'board', board: v.board } : v?.kind === 'favourites' ? { kind: 'favourites' } : M.firstDestination(settings, boards);
-    openTab(view, i, { background: false });
+    const pane = st.panes[i];
+    if (!pane) return;
+    const v = pane.view;
+    const first = v?.kind === 'board' || v?.kind === 'thread' ? { kind: 'board', board: v.board } : v?.kind === 'favourites' ? { kind: 'favourites' } : M.firstDestination(settings, boards);
+    const others = [favBoards().length >= 2 ? { kind: 'favourites' } : null, M.firstDestination(settings, boards), { kind: 'boards' }];
+    openTab(T.freshView(pane.tabs, [first, ...others], viewKey) || first, i, { background: false });
+  }
+
+  /** Points at tab `index` of a pane (a view opened again that the tab
+   *  already shows): it flashes in the strip, brought into sight; a pane
+   *  without a strip (one tab) flashes its head. Kept through a redraw of
+   *  the strip meanwhile (stripEl reads pane.flash). */
+  const FLASH_MS = 1400;
+  function flashTab(pane, index) {
+    const t = pane?.tabs[index];
+    if (!t) return;
+    pane.flash = { id: t.id, at: performance.now() };
+    const i = st.panes.indexOf(pane);
+    const node = i >= 0 ? root.querySelector(`.workspace__grid section[data-pane="${i}"]`) : null;
+    if (!node) return;
+    const strip = node.querySelector('.pane-tabs[data-strip]');
+    const el = strip ? strip.querySelector(`[data-tab="${t.id}"]`) : node.querySelector('.pane__head');
+    if (!el) return;
+    if (strip) fitStrip(strip, t.id);
+    el.classList.remove('tab-flash');
+    el.style.removeProperty('--flash-delay');
+    void el.offsetWidth; // the animation starts again
+    el.classList.add('tab-flash');
+    setTimeout(() => {
+      if (pane.flash?.id === t.id && performance.now() - pane.flash.at >= FLASH_MS - 20) pane.flash = null;
+      // this element, and a strip drawn again meanwhile (stripEl)
+      const k = st.panes.indexOf(pane);
+      const now = k >= 0 ? root.querySelector(`.workspace__grid section[data-pane="${k}"]`) : null;
+      for (const x of [el, ...(now?.querySelectorAll('.tab-flash') || [])]) if (!pane.flash || x.dataset.tab !== String(pane.flash.id)) x.classList.remove('tab-flash');
+    }, FLASH_MS);
   }
 
   /** A tab's name in its strip: [board tag, text, whether the text is the
@@ -1715,14 +1786,19 @@ export function openShell({
         btns[to].scrollIntoView({ block: 'nearest', inline: 'nearest' });
       },
     });
+    // a tab being pointed at (flashTab) goes on flashing where it was
+    const flashFor = pane.flash ? performance.now() - pane.flash.at : Infinity;
     pane.tabs.forEach((t, j) => {
       const name = tabName(t.view);
       const on = j === pane.active;
+      const flashing = pane.flash?.id === t.id && flashFor < FLASH_MS;
       strip.append(
         h(
           'div',
           {
-            class: `pane-tab${on ? ' pane-tab--on' : ''}`,
+            // a board's tabs (its catalog, its threads) in the board's colour
+            class: `pane-tab${on ? ' pane-tab--on' : ''}${name.board ? ' pane-tab--board' : ''}${flashing ? ' tab-flash' : ''}`,
+            style: { ...(name.board ? { '--hue': M.boardHue(name.board) } : {}), ...(flashing ? { '--flash-delay': `${-Math.round(flashFor)}ms` } : {}) },
             role: 'presentation',
             'data-tab': String(t.id),
             // the middle button closes a tab (and never starts autoscroll)
@@ -2814,14 +2890,18 @@ export function openShell({
     ];
   }
 
-  function toggleWatchThread(board, no) {
+  /** Watches a thread, or stops. `op`: its catalog entry, when it is
+   *  watched from a catalog card and is not loaded here: its title, and
+   *  what it has so far counts as read (its newest reply the catalog shows). */
+  function toggleWatchThread(board, no, op = null) {
     const posts = st.threads[tkey(board, no)]?.posts;
     const was = M.isWatched(settings, board, no);
+    const last = op?.last_replies?.length ? op.last_replies[op.last_replies.length - 1]?.no : 0;
     const next = M.toggleWatch(settings, {
       board,
       no,
-      title: posts ? B.threadTitle(posts[0], 120) : '',
-      seen: posts?.length ? posts[posts.length - 1].no : 0,
+      title: posts ? B.threadTitle(posts[0], 120) : op ? B.threadTitle(op, 120) : '',
+      seen: posts?.length ? posts[posts.length - 1].no : op ? last || op.no : 0,
     });
     if (next === settings) {
       log.info('watch', 'watch.full', { watched: settings.watched?.length || 0 });
@@ -2832,7 +2912,8 @@ export function openShell({
     save(next, { now: true });
     toast(was ? 'No longer watching this thread' : 'Watching this thread');
     renderRail();
-    renderPanes(R.showsThread(board, no));
+    // the thread, and the catalogs whose card says so
+    renderPanes((v) => R.showsThread(board, no)(v) || (v.kind === 'board' && v.board === board) || showsFav(v, board));
     showUnread();
   }
 
@@ -3173,6 +3254,8 @@ export function openShell({
           hiderOf: (no) => (st.cats[v.board]?.threads ? hiderOf(v.board, st.cats[v.board].threads, no) : null),
           onRemoveHider: (src, opener) => removeHider(src, opener),
           onHide: (no) => toggleHiddenPost(v.board, no, 'thread'),
+          watched: (no) => M.isWatched(settings, v.board, no),
+          onWatch: (t) => toggleWatchThread(v.board, t.no, t),
           display: settings.display,
           ...catalogTags(v.board, pane, i),
         }),
@@ -4375,6 +4458,23 @@ export function openShell({
 
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
 
+  /** Ctrl+F (⌘F) in pane i: a thread, or its saved copy, gets its filter
+   *  box (browse.js openFind); a catalog's search box takes the focus with
+   *  its text selected. The webview has no find bar of its own. */
+  function findKey(i) {
+    const v = st.panes[i]?.view;
+    const node = root.querySelector(`.workspace__grid section[data-pane="${i}"]`);
+    log.debug('app', 'key', { key: 'find', view: v?.kind || 'none' });
+    if (!node) return;
+    if (v?.kind === 'thread' || v?.kind === 'offline') {
+      openFind(node.querySelector('.centre__body > .browse'));
+      return;
+    }
+    const search = node.querySelector('[data-key$="catalog-search"]');
+    search?.focus();
+    search?.select();
+  }
+
   /** A tab key (tabs-model.js tabKeyAction) on the focused pane. Held
    *  down, only the moves between tabs repeat. */
   function runTabKey(k, repeat = false) {
@@ -4418,6 +4518,13 @@ export function openShell({
         return;
       }
       if (document.querySelector('dialog[open], .gallery')) return;
+      // Ctrl+F / ⌘F: filter the thread shown, or search the catalog (also
+      // from another box; never in the reply form)
+      if (K.isFindKey(e) && !pastasOpen() && !document.activeElement?.closest?.('.composer')) {
+        e.preventDefault();
+        if (!e.repeat) findKey(st.focus);
+        return;
+      }
       // The tab keys (tabs-model.js tabKeyAction): never while typing, nor
       // in the reply form; kept from the webview, which would do its own.
       const tabKey = T.tabKeyAction(e);

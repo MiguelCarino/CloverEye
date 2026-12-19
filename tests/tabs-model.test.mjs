@@ -207,3 +207,14 @@ test('the merged board travels in a window address and has a tab name', () => {
   assert.deepEqual(T.cleanView({ kind: 'favourites', board: 'g' }), { kind: 'favourites' });
   assert.equal(T.kindLabel('favourites'), 'All favourites');
 });
+
+test('a pane has each view once: openIndex finds it, layout aside; Ctrl+T picks one not open', () => {
+  const keyOf = (v) => (v.kind === 'thread' ? `t:${v.board}/${v.no}` : v.kind === 'board' ? `b:${v.board}` : v.kind);
+  const tabs = [{ id: 1, view: { kind: 'board', board: 'g' } }, { id: 2, view: { kind: 'thread', board: 'g', no: 5, layout: 'columns' } }];
+  assert.equal(T.openIndex(tabs, { kind: 'board', board: 'g' }, keyOf), 0);
+  assert.equal(T.openIndex(tabs, { kind: 'thread', board: 'g', no: 5 }, keyOf), 1);
+  assert.equal(T.openIndex(tabs, { kind: 'thread', board: 'v', no: 5 }, keyOf), -1);
+  assert.equal(T.openIndex(tabs, null, keyOf), -1);
+  assert.deepEqual(T.freshView(tabs, [{ kind: 'board', board: 'g' }, null, { kind: 'boards' }], keyOf), { kind: 'boards' });
+  assert.equal(T.freshView([...tabs, { id: 3, view: { kind: 'boards' } }], [{ kind: 'board', board: 'g' }, { kind: 'boards' }], keyOf), null);
+});

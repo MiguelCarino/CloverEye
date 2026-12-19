@@ -142,6 +142,22 @@ export function clickTab(e) {
   return { background: !e.shiftKey };
 }
 
+/** Where `view` is already open among a pane's tabs (its index), or -1: a
+ *  pane never holds the same board, thread or page twice, so opening one
+ *  again shows (or points at) the tab it has. `keyOf`: a view's identity
+ *  (a thread's layout aside). */
+export function openIndex(tabs, view, keyOf) {
+  if (!view || !Array.isArray(tabs)) return -1;
+  const key = keyOf(view);
+  return tabs.findIndex((t) => t?.view && keyOf(t.view) === key);
+}
+
+/** What Ctrl+T opens: the first of `candidates` that is not a tab of the
+ *  pane yet; null when every one is (the first is then pointed at). */
+export function freshView(tabs, candidates, keyOf) {
+  return candidates.find((v) => v && openIndex(tabs, v, keyOf) < 0) || null;
+}
+
 /** The closed tabs with one more: the newest last, CLOSED_KEEP at most. */
 export function pushClosed(stack, entry) {
   return [...(stack || []), entry].slice(-CLOSED_KEEP);

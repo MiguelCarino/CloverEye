@@ -2012,6 +2012,42 @@ dialog[open] {
   opacity: 1;
 }
 
+/* A thread's filter (Ctrl+F, browse.js): at the foot of the pane, in sight
+   while the posts scroll; the posts without its words step aside. */
+.thread-find {
+  position: sticky;
+  bottom: calc(-1 * var(--body-pad-y, var(--space-5)));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) calc(-1 * var(--body-pad-x, var(--space-5))) calc(-1 * var(--body-pad-y, var(--space-5)));
+  padding: var(--space-2) var(--body-pad-x, var(--space-5));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.thread-find > .icon {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.thread-find__input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.thread-find__count {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.thread--finding > .find-miss {
+  display: none;
+}
+
 .browse__tools .input[type='search'] {
   flex: 1 1 220px;
   min-width: 0;
@@ -2677,6 +2713,42 @@ video.post__media {
   color: var(--text-faint);
 }
 
+/* Watch from the catalog: a bell on the picture's top right corner (the
+   merged board's tag has the left one). Watched: always there, in the
+   accent; otherwise it shows while the card is pointed at or has the focus,
+   and always on a screen that cannot point (touch). */
+.catalog__item {
+  position: relative;
+}
+
+.catalog-card__watch {
+  position: absolute;
+  top: calc(var(--space-2) + 6px);
+  right: calc(var(--space-2) + 6px);
+  z-index: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--text-muted);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.catalog-card__watch:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.catalog-card__watch--on,
+.catalog-card__watch--on:hover {
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .catalog__item:not(:hover, :focus-within) .catalog-card__watch:not(.catalog-card__watch--on) {
+    opacity: 0;
+  }
+}
+
 .post__no--reply {
   border: 0;
   padding: 0;
@@ -3067,6 +3139,54 @@ video.post__media {
   background: var(--bg);
   color: var(--text);
   box-shadow: inset 0 2px 0 var(--accent-line);
+}
+
+/* A board's tabs (its catalog, its threads) carry the board's colour, as
+   its tag does: a tint, stronger on the tab shown, and its line on top. */
+.pane-tab--board {
+  background: hsl(var(--hue) 58% 50% / var(--tag-bg-a));
+  box-shadow: inset 0 2px 0 hsl(var(--hue) var(--tag-s) var(--tag-l) / 0.55);
+}
+
+.pane-tab--board:hover {
+  background: hsl(var(--hue) 58% 50% / calc(var(--tag-bg-a) * 1.5));
+}
+
+.pane-tab--board.pane-tab--on,
+.pane-tab--board.pane-tab--on:hover {
+  background-image: linear-gradient(hsl(var(--hue) 58% 50% / calc(var(--tag-bg-a) * 1.6)), hsl(var(--hue) 58% 50% / calc(var(--tag-bg-a) * 1.6)));
+  background-color: var(--bg);
+  border-color: hsl(var(--hue) var(--tag-s) var(--tag-l) / 0.45);
+  box-shadow: inset 0 3px 0 hsl(var(--hue) var(--tag-s) var(--tag-l));
+}
+
+/* A view opened again that a tab already shows: that tab is pointed at
+   (shell.js flashTab), a pane with one tab its head. */
+.tab-flash {
+  animation: tab-flash 1.4s var(--ease);
+  animation-delay: var(--flash-delay, 0ms);
+}
+
+@keyframes tab-flash {
+  0%,
+  40%,
+  80% {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  20%,
+  60%,
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+/* no blinking: a ring while it is pointed at */
+@media (prefers-reduced-motion: reduce) {
+  .tab-flash {
+    animation: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
 }
 
 .pane-tab__btn {

@@ -233,7 +233,7 @@ function hiderButton(src, title, onRemove, key) {
   );
 }
 
-export function catalogView({ board, boards = null, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onNotify = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null }) {
+export function catalogView({ board, boards = null, entry, view, bridge, keyPrefix = '', canSplit = false, onOpen, onRefresh, onNewThread = null, onNotify = null, onPastas = null, onView, marks = new Map(), onHide = null, display = null, tagBar = null, labels = new Map(), activeTag = '', hiderOf = null, onRemoveHider = null, watched = null, onWatch = null }) {
   // `boards`: the merged board (All favourites): every thread carries its
   // own board, and a thread is board/No. (numbers repeat across boards)
   const multi = Array.isArray(boards);
@@ -400,6 +400,9 @@ export function catalogView({ board, boards = null, entry, view, bridge, keyPref
             h('span', { class: 'catalog-card__title', translate: 'no' }, runsEl(B.titleRuns(t))),
             t.sub ? h('span', { class: 'catalog-card__text', translate: 'no' }, runsEl(B.excerptRuns(t))) : null,
           ),
+          // watched from here, without opening it (the sidebar's Watched):
+          // a bell on the picture's corner (the foot is full on a phone)
+          onWatch ? watchCardButton(title, Boolean(watched?.(t.no, where)), () => onWatch(t, where), `${keyPrefix}watch-${cardKey(t)}`) : null,
           h(
             'div',
             { class: 'catalog-card__foot' },
@@ -452,6 +455,22 @@ export function catalogView({ board, boards = null, entry, view, bridge, keyPref
   const items = out.querySelectorAll('.catalog > .catalog__item');
   list.forEach((t, i) => items[i] && appear(items[i], keyOf(t)));
   return out;
+}
+
+/** A catalog card's bell: watch the thread, or stop. */
+function watchCardButton(title, on, onclick, key) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: `icon-btn icon-btn--sm catalog-card__watch${on ? ' catalog-card__watch--on' : ''}`,
+      title: on ? 'Stop watching this thread' : 'Watch this thread',
+      'aria-label': on ? `Stop watching “${title}”` : `Watch “${title}”`,
+      'data-key': key,
+      onclick,
+    },
+    icon('bell'),
+  );
 }
 
 /** Replies, files, posters and the catalog page, in the thread's toolbar:
@@ -833,6 +852,44 @@ function linksPanel(o) {
   );
 }
 
+// ------------------------------------------------------- the thread filter
+
+// Open filters (Ctrl+F) and their text, by pane and thread, as the Links
+// panel: kept through redraws, this session only.
+const findOpen = new Set();
+const findQuery = new Map();
+// a drawn thread view (its .browse node) → opens its filter
+const finders = new WeakMap();
+
+/** Ctrl+F on a drawn thread view: its filter opens, or takes the focus
+ *  again with its text selected. False when `node` is no thread view (or
+ *  its posts are not here yet). */
+export function openFind(node) {
+  const open = node && finders.get(node);
+  if (!open) return false;
+  open();
+  return true;
+}
+
+/** Shows only the posts that have every word of `query` (browse-model.js
+ *  postMatches): the others, hidden posts' lines, the "New posts" line and
+ *  replies being sent step aside until it is cleared. [matching, posts]. */
+function applyFind(list, posts, query) {
+  const terms = B.findTerms(query);
+  const byNo = new Map(posts.map((p) => [p.no, p]));
+  let hits = 0;
+  let all = 0;
+  for (const el of list.children) {
+    const p = el.classList.contains('post') && el.dataset.no ? byNo.get(Number(el.dataset.no)) : null;
+    if (p) all++;
+    const hit = !terms.length || Boolean(p && B.postMatches(p, terms));
+    if (p && hit) hits++;
+    el.classList.toggle('find-miss', !hit);
+  }
+  list.classList.toggle('thread--finding', terms.length > 0);
+  return [hits, all];
+}
+
 /** A thread's control bar: Update, Watch, Reply, Gallery, Save, the unread
  *  jump, the highlighted ID, replies to you, the stats line. */
 function threadTools(o, frozen) {
@@ -1072,6 +1129,93 @@ export function threadView(raw) {
     );
   }
 
+  // The filter (Ctrl+F): a box at the foot of the pane, where it stays in
+  // sight; Enter goes to the next post it shows, Shift+Enter the one
+  // before, Esc closes it (and shows every post again).
+  const findKey = linksKey(o);
+  let findEl = null;
+  let findFrom = null; // where the focus was when Ctrl+F opened it
+  const refind = () => {
+    if (!findEl) return;
+    const q = findQuery.get(findKey) || '';
+    const [hits, all] = applyFind(list, o.entry.posts, q);
+    const count = findEl.querySelector('[data-find-count]');
+    count.textContent = !B.findTerms(q).length ? '' : hits ? `${hits} of ${all} posts` : 'No post matches.';
+  };
+  const closeFind = () => {
+    findOpen.delete(findKey);
+    findQuery.delete(findKey);
+    const had = findEl?.contains(document.activeElement);
+    // back where the focus was (a post's link, another box), else the thread's bar
+    const back = findFrom && findFrom !== document.body && findFrom.isConnected && !findEl?.contains(findFrom) ? findFrom : out.querySelector('[data-thread-tools] button');
+    findEl?.remove();
+    findEl = null;
+    applyFind(list, o.entry.posts, '');
+    if (had) back?.focus({ preventScroll: true });
+    findFrom = null;
+  };
+  const stepFind = (by) => {
+    const hits = [...list.children].filter((el) => el.classList.contains('post') && el.dataset.no && !el.classList.contains('find-miss'));
+    if (!hits.length) return;
+    const now = hits.findIndex((el) => el.classList.contains('find-at'));
+    for (const el of hits) el.classList.remove('find-at');
+    const el = hits[now < 0 ? (by > 0 ? 0 : hits.length - 1) : (now + by + hits.length) % hits.length];
+    el.classList.add('find-at');
+    revealPost(el, { align: 'center', smooth: true });
+    el.classList.remove('post--flash');
+    void el.offsetWidth;
+    el.classList.add('post--flash');
+  };
+  const findBar = () =>
+    h(
+      'div',
+      { class: 'thread-find', role: 'search', 'aria-label': 'Filter this thread', 'data-thread-find': '' },
+      icon('search'),
+      h('input', {
+        type: 'search',
+        class: 'input thread-find__input',
+        placeholder: 'Filter this thread',
+        'aria-label': 'Filter this thread',
+        title: 'Only the posts with these words (Ctrl+F). Enter: the next one; Esc: close',
+        value: findQuery.get(findKey) || '',
+        'data-key': `${keyPrefix}thread-find`,
+        oninput: (e) => {
+          findQuery.set(findKey, e.target.value);
+          refind();
+        },
+        onkeydown: (e) => {
+          if (e.key === 'Escape') {
+            // here, not the thread's Esc (back to its catalog)
+            e.preventDefault();
+            e.stopPropagation();
+            closeFind();
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            stepFind(e.shiftKey ? -1 : 1);
+          }
+        },
+      }),
+      h('span', { class: 'thread-find__count', role: 'status', 'data-find-count': '' }),
+      h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Close the filter (Esc)', 'aria-label': 'Close the filter', 'data-key': `${keyPrefix}thread-find-close`, onclick: closeFind }, icon('x')),
+    );
+  if (findOpen.has(findKey)) {
+    findEl = findBar();
+    out.append(findEl);
+    refind();
+  }
+  finders.set(out, () => {
+    if (!findEl) {
+      findFrom = document.activeElement;
+      findOpen.add(findKey);
+      findEl = findBar();
+      out.append(findEl);
+      refind();
+    }
+    const input = findEl.querySelector('input');
+    input.focus({ preventScroll: true });
+    input.select();
+  });
+
   // What the old posts were drawn with, for update() to tell whether they
   // would be drawn the same now.
   const drawnFor = (opts, posts) => ({
@@ -1168,6 +1312,8 @@ export function threadView(raw) {
     }
     if (listKey && !list.contains(document.activeElement)) list.querySelector(`[data-key="${CSS.escape(listKey)}"]`)?.focus({ preventScroll: true });
     drawn = drawnFor(n, n.entry.posts);
+    // the filter, open: the new posts go through it too
+    refind();
     // the control bar keeps its element (it is watched for tucking away)
     const bar = out.querySelector(':scope > [data-thread-tools]');
     const focusKey = bar?.contains(document.activeElement) ? document.activeElement.dataset.key : null;

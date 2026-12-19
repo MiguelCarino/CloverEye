@@ -274,3 +274,19 @@ test('mergedEntry: loading while any board loads, an error only when all failed'
   assert.equal(none.status, 'ok');
   assert.deepEqual(none.threads, [], 'no favourites: an empty list, not a skeleton');
 });
+
+test('the thread filter: every word, any case and accents, in the No., name, ID, subject, comment or file name', () => {
+  const p = { no: 4242, name: 'Anonymous', id: 'Ab12Cd34', sub: 'Café &amp; thread', com: 'Hello <span class="quote">&gt;greentext</span><br>second line', filename: 'Screen&amp;shot', ext: '.png' };
+  const has = (q) => B.postMatches(p, B.findTerms(q));
+  assert.deepEqual(B.findTerms('  Café   HELLO '), ['cafe', 'hello']);
+  assert.equal(has(''), true);
+  assert.equal(has('hello'), true);
+  assert.equal(has('CAFE thread'), true); // accents and case aside
+  assert.equal(has('>greentext'), true);
+  assert.equal(has('hello missing'), false); // every word
+  assert.equal(has('4242'), true);
+  assert.equal(has('ab12cd34'), true);
+  assert.equal(has('screen&shot.png'), true);
+  assert.equal(has('anonymous'), true);
+  assert.equal(B.postMatches(null, ['x']), false);
+});

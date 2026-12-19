@@ -2,7 +2,7 @@
 // takes no reply.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReplyKey, isLayoutKey, keyLetter, isMenuKey, replyBlock, REPLY_BLOCKED } from '../ui/js/keys-model.js';
+import { isReplyKey, isLayoutKey, isFindKey, keyLetter, isMenuKey, replyBlock, REPLY_BLOCKED } from '../ui/js/keys-model.js';
 
 test('R and Shift+R are the reply key; with Ctrl, ⌘ or Alt they are not', () => {
   assert.equal(isReplyKey({ key: 'r' }), true);
@@ -49,4 +49,15 @@ test('a thread takes no reply when gone, archived or closed, and says which', ()
   assert.equal(replyBlock({ posts: [{ no: 1, archived: 1, closed: 1 }] }), 'archived');
   assert.equal(replyBlock({ posts: [{ no: 1, closed: 1 }] }), 'closed');
   for (const k of ['gone', 'archived', 'closed']) assert.equal(typeof REPLY_BLOCKED[k], 'string');
+});
+
+test('Ctrl+F and ⌘F filter the thread; F alone, Shift or Alt do not', () => {
+  assert.equal(isFindKey({ key: 'f', ctrlKey: true }), true);
+  assert.equal(isFindKey({ key: 'f', metaKey: true }), true); // a Mac
+  assert.equal(isFindKey({ key: 'F', ctrlKey: true }), true); // Caps Lock
+  assert.equal(isFindKey({ key: 'а', code: 'KeyF', ctrlKey: true }), true); // a Cyrillic layout
+  assert.equal(isFindKey({ key: 'f' }), false);
+  assert.equal(isFindKey({ key: 'f', ctrlKey: true, shiftKey: true }), false);
+  assert.equal(isFindKey({ key: 'f', ctrlKey: true, altKey: true }), false);
+  assert.equal(isFindKey(null), false);
 });
