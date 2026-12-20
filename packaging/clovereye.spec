@@ -56,6 +56,21 @@ install -Dm0644 %{_sourcedir}/README.md %{buildroot}%{_docdir}/%{name}/README.md
 %{_datadir}/icons/hicolor/*/apps/clovereye.png
 
 %changelog
+* Sun Dec 20 2026 MiguelCarino <miguel.carino1994@outlook.com> - 0.1.6-1
+- Gallery slideshow: Play/Pause (Space or P), seconds per file (- and +),
+  and a toggle on each thumbnail (or X) to leave a file out.
+- Draft replies (opt-in): the local assistant writes a reply to the post
+  quoted into the comment box; nothing is posted until you post it.
+- Ctrl+F filters the thread shown; tabs take their board's colour and a
+  view already open is never opened twice; a bell on catalog cards watches.
+- Opening a thread with Ctrl held watches it; Alt+1-9 pick a tab;
+  double-clicking the title bar maximizes.
+- Assistant setup can start the model server itself and suggests small
+  models for the graphics memory there is.
+- A Green theme; Update and Refresh in the theme's accent; Language has
+  its own section in Settings and a choice on setup's first step.
+- Scripts labelled for GNU LibreJS.
+
 * Mon Dec 07 2026 MiguelCarino <miguel.carino1994@outlook.com> - 0.1.5-1
 - Notify filters: alerts in the sidebar and desktop notifications when a
   new thread or post matches, on up to 10 boards or in one thread.

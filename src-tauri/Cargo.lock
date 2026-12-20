@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "clovereye"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "clovereye-fetch",
  "clovereye-ffcheck",

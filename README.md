@@ -9,7 +9,7 @@ site's rules apply to everything read and posted through it.
 
 Licence: [AGPL-3.0](LICENSE). Scope and phases: [docs/SCOPE.md](docs/SCOPE.md).
 
-**Download:** [CloverEye 0.1.3](https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.3) (test build): Fedora 44/45 RPMs and a .deb for Ubuntu 22.04+ and Debian 12+ (x86_64 and aarch64), an AppImage for other Linux, Windows installer and MSI, macOS (Apple silicon and Intel). Website: <https://clover.carino.systems>.
+**Download:** [CloverEye 0.1.6](https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6) (test build): Fedora 44/45 RPMs and a .deb for Ubuntu 22.04+ and Debian 12+ (x86_64), an AppImage for other Linux, Windows installer (x64 and ARM64) and MSI (x64), macOS (Apple silicon and Intel). Website: <https://clover.carino.systems>. This README describes main, which can be ahead of the latest release: features added since 0.1.6 come in the next one.
 
 ![Three panes: a board's catalog and two threads side by side](web/screens/split.webp)
 
@@ -21,7 +21,7 @@ Licence: [AGPL-3.0](LICENSE). Scope and phases: [docs/SCOPE.md](docs/SCOPE.md).
 
 <sub>Screenshots of the app showing sample posts made up for testing.</sub>
 
-## Status: 0.1.3 (reading, watching, panes, gallery, replying, diagnostics, Ask)
+## Status: main, after 0.1.6 (reading, watching, panes, gallery, replying, diagnostics, Ask)
 
 | Part | State |
 |---|---|
@@ -222,15 +222,15 @@ Notes for the first test builds:
 
 ## Packages
 
-Test builds are attached to the GitHub releases:
+Test builds are attached to the GitHub releases (0.1.6 shown):
 
 ```sh
-sudo dnf install ./clovereye-0.1.3-1.fc45.x86_64.rpm   # Fedora 45 (or .fc44)
-sudo apt install ./clovereye_0.1.3_amd64.deb   # Ubuntu 22.04+ or Debian 12+ (arm64 too)
-chmod +x CloverEye-0.1.3-x86_64.AppImage && ./CloverEye-0.1.3-x86_64.AppImage   # other x86-64 Linux
+sudo dnf install ./clovereye-0.1.6-1.fc45.x86_64.rpm   # Fedora 45 (or .fc44)
+sudo apt install ./clovereye_0.1.6_amd64.deb   # Ubuntu 22.04+ or Debian 12+
+chmod +x CloverEye-0.1.6-x86_64.AppImage && ./CloverEye-0.1.6-x86_64.AppImage   # other x86-64 Linux
 ```
 
-`CloverEye-0.1.3-appimage-sources.tar` next to it is the Corresponding Source
+`CloverEye-0.1.6-appimage-sources.tar` next to it is the Corresponding Source
 for the AppImage: CloverEye's own source and the Ubuntu 22.04 source package
 of every library it bundles (WebKitGTK, GTK 3, GStreamer and their
 dependencies, LGPL and others), traced file by file (`files.tsv` inside).
