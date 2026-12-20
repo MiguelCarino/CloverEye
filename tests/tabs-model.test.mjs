@@ -126,6 +126,21 @@ test('tab keys', () => {
   assert.equal(k('0'), null);
 });
 
+test('tab keys: Alt+1…9 pick a tab, ⌘1…9 too; AltGr and Alt+letters do not', () => {
+  const alt = (key, o = {}) => T.tabKeyAction({ key, altKey: true, ...o });
+  assert.deepEqual(alt('2', { code: 'Digit2' }), { kind: 'pick', digit: 2 });
+  assert.deepEqual(alt('9'), { kind: 'pick', digit: 9 });
+  // a Mac's Option+digit types a sign: the key's place counts
+  assert.deepEqual(alt('™', { code: 'Digit2' }), { kind: 'pick', digit: 2 });
+  assert.deepEqual(T.tabKeyAction({ key: '4', code: 'Digit4', metaKey: true }), { kind: 'pick', digit: 4 });
+  assert.equal(alt('0', { code: 'Digit0' }), null);
+  assert.equal(alt('t'), null);
+  assert.equal(alt('ArrowLeft'), null); // Alt+← is Back
+  assert.equal(alt('2', { code: 'Digit2', ctrlKey: true }), null); // AltGr
+  assert.equal(alt('@', { code: 'Digit2', shiftKey: true }), null);
+  assert.equal(alt('2', { code: 'Digit2', metaKey: true }), null);
+});
+
 test('tab keys: a Latin layout’s own letter wins over the key’s place', () => {
   const k = (key, code) => T.tabKeyAction({ key, code, ctrlKey: true });
   assert.equal(k('z', 'KeyW'), null); // Ctrl+Z (undo) on AZERTY

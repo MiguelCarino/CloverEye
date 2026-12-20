@@ -76,14 +76,16 @@ const hScroll = (page) => page.evaluate(() => document.documentElement.scrollWid
     window.__pane1 = document.querySelector('section[data-pane="1"]');
   });
 
-  // Ctrl+click a catalog card: a background tab of that pane
+  // A middle click on a catalog card: a background tab of that pane (a
+  // Ctrl+click opens the same tab and also watches the thread, which
+  // redraws the sidebar and the card: watch-keys-ai.mjs)
   await reset(page);
   const card = page.locator('[data-pane="0"] .catalog-card').nth(2);
   const cardNo = Number((await card.getAttribute('data-key')).replace(/^.*thread-/, ''));
-  await card.click({ modifiers: ['Control'] });
+  await card.click({ button: 'middle' });
   await settle(page);
   let t = await tabs(page);
-  check('Ctrl+click a card: a second tab in that pane', t.panes[0].views.length === 2 && t.panes[0].views[1].kind === 'thread' && t.panes[0].views[1].no === cardNo, JSON.stringify(t.panes[0]));
+  check('a middle click on a card: a second tab in that pane', t.panes[0].views.length === 2 && t.panes[0].views[1].kind === 'thread' && t.panes[0].views[1].no === cardNo, JSON.stringify(t.panes[0]));
   check('in the background: the catalog still shows', t.panes[0].active === 0 && (await page.locator('[data-pane="0"] .catalog').count()) === 1);
   check('the strip shows, as a tablist with two tabs', (await strip(page, 0).getAttribute('role')) === 'tablist' && (await strip(page, 0).locator('[role="tab"]').count()) === 2);
   check('the selected tab says so', (await strip(page, 0).locator('[role="tab"]').first().getAttribute('aria-selected')) === 'true');

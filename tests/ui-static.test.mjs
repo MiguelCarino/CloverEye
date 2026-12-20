@@ -158,6 +158,8 @@ test('tauri config: neutral id, custom title bar, UI from ../ui, CSP set', () =>
   assert.ok(conf.app.security.csp);
   const cap = JSON.parse(readFileSync(join(ROOT, 'src-tauri/capabilities/default.json'), 'utf8'));
   const perms = cap.permissions.map((p) => (typeof p === 'string' ? p : p.identifier));
+  // Double-clicking the title bar maximizes: Tauri's drag region calls this one.
+  assert.ok(perms.includes('core:window:allow-internal-toggle-maximize'));
   for (const c of ['allow-get-settings', 'allow-set-settings', 'allow-check-ffmpeg', 'allow-fetch-boards', 'allow-fetch-catalog', 'allow-fetch-thread', 'allow-open-post-window']) {
     assert.ok(perms.includes(c), c);
   }

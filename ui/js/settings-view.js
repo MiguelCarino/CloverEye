@@ -401,6 +401,7 @@ function settingsContent({ settings, boards, onChange, onRunSetup, onDeleteMySta
             },
             onDetect: (port) => assistant.onDetect(port),
             onUnload: (ai) => assistant.onUnload(ai),
+            server: assistant.server || null,
           }),
         )
       : null,

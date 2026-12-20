@@ -363,6 +363,24 @@
           "markdownDescription": "Enables the ai_loaded command without any pre-configured scope."
         },
         {
+          "description": "Enables the ai_server_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ai-server-start",
+          "markdownDescription": "Enables the ai_server_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ai_server_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ai-server-status",
+          "markdownDescription": "Enables the ai_server_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ai_server_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ai-server-stop",
+          "markdownDescription": "Enables the ai_server_stop command without any pre-configured scope."
+        },
+        {
           "description": "Enables the ai_stop command without any pre-configured scope.",
           "type": "string",
           "const": "allow-ai-stop",
@@ -619,6 +637,24 @@
           "type": "string",
           "const": "deny-ai-loaded",
           "markdownDescription": "Denies the ai_loaded command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ai_server_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ai-server-start",
+          "markdownDescription": "Denies the ai_server_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ai_server_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ai-server-status",
+          "markdownDescription": "Denies the ai_server_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ai_server_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ai-server-stop",
+          "markdownDescription": "Denies the ai_server_stop command without any pre-configured scope."
         },
         {
           "description": "Denies the ai_stop command without any pre-configured scope.",

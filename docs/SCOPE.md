@@ -63,7 +63,8 @@ Files, so Clip code moves between them freely (§11, D2).
   2026).
 - **Tabs**: a pane holds each board, thread or page once (opening it again
   points at its tab), and a board's tabs carry the board's colour (owner
-  request, 18 December 2026).
+  request, 18 December 2026). Alt+1…9 (and Ctrl/⌘+1…9) pick a tab (owner
+  request, 20 December 2026).
 - **Media**: hover preview, inline WebM/MP4 with sound control, **gallery
   mode** (every file in the thread, arrow keys), download one / download all
   (original filenames, throttled to the 1 req/s limit).
@@ -111,8 +112,9 @@ The owner's requirement is that the UI is modern. Concretely:
 - **Motion with restraint**: 150–200 ms transitions for panels and new posts
   sliding in on update; all of it off under `prefers-reduced-motion`.
 - **Native window feel**: custom title bar with the board/thread title and
-  window controls (Tauri `decorations: false`), system notifications, tray
-  icon with the (You) count.
+  window controls (Tauri `decorations: false`); double-clicking it maximizes
+  the window and restores it (owner request, 20 December 2026), system
+  notifications, tray icon with the (You) count.
 - **Density toggle** (comfortable / compact) and a text-size setting.
 - Verified like fleet UI: window widths 800, 1280 and 1920, both themes, no
   horizontal scroll, no console errors, keyboard-only pass.
@@ -159,7 +161,13 @@ that adds a step shows only the new steps, not the whole flow.
   highlighted and counted.
 - **Thread watcher**: a sidebar of watched threads with unread and (You)
   counts, polled within the API limits, marked 404/archived when they die
-  (with `archive.json` links where the board is archived).
+  (with `archive.json` links where the board is archived). A thread opened
+  with Ctrl/⌘ held is watched too, and its bell flies to the sidebar (owner
+  request, 20 December 2026).
+- **Assistant server**: with no model server running, CloverEye starts
+  llama.cpp's server itself with a small model picked by the graphics
+  card's memory, for summaries and simple questions about threads (owner
+  request, 20 December 2026); it stops with the app.
 - **Desktop notifications** for replies to (You) (desktop app only).
 - **Filters**: by regex on comment, subject, name, tripcode, ID, filename, or
   by file MD5; per board or global; **hide** or **highlight**; import/export

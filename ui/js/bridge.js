@@ -435,6 +435,13 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
        *  freeing a model's memory ({ supported, unloaded, name }). */
       aiLoaded: (kind, port) => invoke('ai_loaded', { kind, port }),
       aiUnload: (kind, port, model) => invoke('ai_unload', { kind, port, model }),
+      /** llama.cpp's server, started by CloverEye with one of the models
+       *  it knows (ai_server.rs; ai-model.js SERVER_MODELS): start, what it
+       *  is doing ({ state, model, alias, port, seconds, code, tail, path }),
+       *  stop. */
+      aiServerStart: (model, port, ctx, gpu) => invoke('ai_server_start', { model, port, ctx, gpu: Boolean(gpu) }),
+      aiServerStatus: () => invoke('ai_server_status'),
+      aiServerStop: () => invoke('ai_server_stop'),
       /** The embed player's picture: a web view of the app's own over the
        *  player's box (embed.rs; embeds.js keeps it placed). `rect` is
        *  { x, y, width, height, viewWidth } in the page's CSS pixels. */
@@ -489,6 +496,23 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
   let statsMemory = {};
   const aiJobs = new Map(); // mock answers under way → stopped
   const aiLoadedModels = new Set(); // models the mock servers hold in memory
+  // The server the mock starts (?mock-ai=none): it "downloads" for 700 ms,
+  // "loads" for 1.5 s, then answers; ?mock-ai=startfail stops it with an
+  // error after 700 ms; ?mock-ai=nollama has no llama-server to start.
+  let mockServer = null; // { model, alias, port, t0 }
+  const MOCK_LLAMA = '/usr/bin/llama-server';
+  const mockServerStatus = () => {
+    const path = mock.ai === 'nollama' ? null : MOCK_LLAMA;
+    if (!mockServer) return { state: 'none', path };
+    const ms = Date.now() - mockServer.t0;
+    const base = { model: mockServer.model, alias: mockServer.alias, port: mockServer.port, seconds: Math.floor(ms / 1000), code: null, path };
+    if (mock.ai === 'startfail' && ms >= 700) {
+      return { ...base, state: 'exited', code: 1, tail: ['llama_model_load: loading model', 'ggml_backend_cuda_buffer_type_alloc_buffer: allocating 2480.00 MiB on device 0: cudaMalloc failed: out of memory', 'main: exiting due to model loading error'] };
+    }
+    if (ms < 700) return { ...base, state: 'downloading', tail: [`common_download_file_single: downloading ${mockServer.alias}-Q4_K_M.gguf`, ' 42%|████▏     | 1.05G/2.49G'] };
+    if (ms < 2200) return { ...base, state: 'loading', tail: ['llama_model_load: loading model tensors'] };
+    return { ...base, state: 'ready', tail: ['main: server is listening on http://127.0.0.1:' + mockServer.port] };
+  };
   const seeded = new Set();
   const readStats = (kind) => {
     try {
@@ -986,16 +1010,22 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       mockDetail = Boolean(on);
       return mockDetail;
     },
-    // Ask: ?mock-ai=none (no server running), below (no server, a small
-    // computer), fail (the server refuses). Otherwise llama.cpp's server in
+    // Ask: ?mock-ai=none (no server running; llama-server can be started),
+    // nollama (none, and no llama-server), startfail (the one started
+    // fails), below (no server, a small computer), fail (the server
+    // refuses). Otherwise llama.cpp's server in
     // router mode (one model sees pictures) and Ollama, and answers that cite
     // the first posts they were given.
     async aiDetect() {
       await sleep(delay);
-      const specs = mock.ai === 'below' ? { ramGb: 8, vramGb: 0, gpu: '', unified: false } : { ramGb: 32, vramGb: 12, gpu: MOCK_GPU, unified: false };
+      // ?mock-vram=N: a graphics card with N GB (12 otherwise)
+      const specs = mock.ai === 'below' ? { ramGb: 4, vramGb: 0, gpu: '', unified: false } : { ramGb: 32, vramGb: mock.vram ?? 12, gpu: MOCK_GPU, unified: false };
+      const started = mockServerStatus();
       const servers =
-        mock.ai === 'none' || mock.ai === 'below'
-          ? []
+        mock.ai === 'none' || mock.ai === 'below' || mock.ai === 'nollama' || mock.ai === 'startfail'
+          ? started.state === 'ready'
+            ? [{ kind: 'llamacpp', port: started.port, models: [started.alias], vision: /gemma-3-(4|12)b/.test(started.alias) ? [started.alias] : [] }]
+            : []
           : [
               { kind: 'llamacpp', port: 8080, models: ['Meta-Llama-3.1-8B-Instruct', 'gemma-3-4b-it', 'nomic-embed-text'], vision: ['gemma-3-4b-it'] },
               { kind: 'ollama', port: 11434, models: ['llama3.1:8b', 'qwen2.5:7b', 'llava:7b', 'nomic-embed-text'], vision: [] },
@@ -1038,6 +1068,23 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       await sleep(Math.min(delay, 100));
       if (kind === 'llamacpp') return { supported: true, models: [...aiLoadedModels].map((name) => ({ name })) };
       return kind === 'ollama' ? { supported: true, models: [...aiLoadedModels].map((name) => ({ name, gb: 5.6, vramGb: 5.1 })) } : { supported: false, models: [] };
+    },
+    async aiServerStart(model, port) {
+      await sleep(Math.min(delay, 100));
+      const alias = { 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M': 'gemma-3-1b-it', 'bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M': 'llama-3.2-3b-instruct', 'unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M': 'qwen3-4b-instruct', 'ggml-org/gemma-3-4b-it-GGUF:Q4_K_M': 'gemma-3-4b-it', 'bartowski/Meta-Llama-3.1-8B-Instruct-GGUF:Q4_K_M': 'llama-3.1-8b-instruct', 'ggml-org/gemma-3-12b-it-GGUF:Q4_K_M': 'gemma-3-12b-it' }[model];
+      if (!alias) throw new Error('That model is not one CloverEye starts.');
+      if (mock.ai === 'nollama') throw new Error('llama.cpp’s server (llama-server) is not installed on this computer.');
+      if (!mockServer || mockServer.model !== model || mockServer.port !== port) mockServer = { model, alias, port, t0: Date.now() };
+      return mockServerStatus();
+    },
+    async aiServerStatus() {
+      await sleep(Math.min(delay, 50));
+      return mockServerStatus();
+    },
+    async aiServerStop() {
+      await sleep(Math.min(delay, 50));
+      mockServer = null;
+      return mockServerStatus();
     },
     async aiUnload(kind, _port, model) {
       await sleep(Math.min(delay, 100));
@@ -1089,6 +1136,10 @@ export function mockOptionsFromSearch(search) {
   if (p.get('mock-captcha')) o.captcha = p.get('mock-captcha');
   if (p.get('mock-save')) o.save = p.get('mock-save');
   if (p.get('mock-ai')) o.ai = p.get('mock-ai');
+  if (p.has('mock-vram')) {
+    const n = Number(p.get('mock-vram'));
+    if (Number.isFinite(n) && n >= 0 && n <= 256) o.vram = n;
+  }
   if (p.get('mock-embed')) o.embed = p.get('mock-embed');
   if (p.has('mock-delay')) {
     const n = Number(p.get('mock-delay'));

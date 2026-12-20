@@ -24,9 +24,11 @@ export const AI_PORTS = Object.freeze({ llamacpp: 8080, ollama: 11434, lmstudio:
  *  isn't where its kind usually listens (llama.cpp on 8090, say). */
 export const extraPort = (ai) => (Number.isInteger(ai?.port) && ai.port > 0 && AI_PORTS[ai.kind] !== ai.port ? ai.port : 0);
 
-/** How to get a model server running, for setup: install llama.cpp, then
- *  start its server with a model from Hugging Face (it listens on 8080). */
-export const LLAMA_RUN = 'llama-server -hf bartowski/Meta-Llama-3.1-8B-Instruct-GGUF:Q4_K_M';
+/** How to get a model server running by hand: llama.cpp's server with a
+ *  model from Hugging Face (it listens on 8080). Setup offers the model it
+ *  recommends (runCommand); CloverEye can also start it (ai_server.rs). */
+export const LLAMA_RUN = 'llama-server -hf ggml-org/gemma-3-4b-it-GGUF:Q4_K_M';
+export const runCommand = (id) => `llama-server -hf ${id} -c 8192`;
 /** A small model that sees pictures (library tags), with what it needs to. */
 export const LLAMA_VISION = 'llama-server -hf ggml-org/gemma-3-4b-it-GGUF';
 export const LLAMA_INSTALL = Object.freeze({ linux: 'sudo dnf install llama-cpp', mac: 'brew install llama.cpp', windows: 'winget install llama.cpp' });
@@ -52,13 +54,66 @@ export const AI_REACHES = Object.freeze(Object.keys(AI_REACH));
  *  reach, since Ollama loads the model again whenever it changes. */
 export const AI_CTX = Object.freeze({ short: 4096, normal: 8192, long: 16384 });
 
-/** Specs for a local model (a 7–8B model at 4-bit, ~5 GB): GPU memory, or
- *  memory the GPU shares (Apple silicon), or enough RAM to run on the CPU. */
-export const MIN_VRAM_GB = 6;
-export const MIN_RAM_GB = 16;
+/** Specs for a local model: the smallest one CloverEye starts (a 1B model
+ *  at 4-bit, under 1 GB) needs a 2 GB graphics card, or 8 GB of memory to
+ *  run on the processor. */
+export const MIN_VRAM_GB = 2;
+export const MIN_RAM_GB = 8;
+
+/**
+ * The models CloverEye can start llama.cpp's server with (ai_server.rs
+ * STARTABLE has the same ids and aliases): small ones first, enough to sum
+ * up a thread and answer simple questions about it. `gb`: the download
+ * (once; a model that also sees pictures brings its picture part), `needGb`:
+ * the memory it takes running, with an 8k context. `big`: listed only where
+ * it fits, never recommended.
+ */
+export const SERVER_MODELS = Object.freeze([
+  { id: 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M', alias: 'gemma-3-1b-it', name: 'Gemma 3 1B', gb: 0.8, needGb: 1.5, note: 'Tiny and quick: short summaries and simple questions. Runs well without a graphics card.' },
+  { id: 'bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M', alias: 'llama-3.2-3b-instruct', name: 'Llama 3.2 3B', gb: 2.0, needGb: 3, note: 'Small: good summaries and answers to simple questions, in English best.' },
+  { id: 'unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M', alias: 'qwen3-4b-instruct', name: 'Qwen3 4B', gb: 2.5, needGb: 3.5, note: 'Small: the most careful answers of the small ones.' },
+  { id: 'ggml-org/gemma-3-4b-it-GGUF:Q4_K_M', alias: 'gemma-3-4b-it', name: 'Gemma 3 4B', gb: 3.3, needGb: 4.5, note: 'Small: writes well in many languages, and also sees pictures (library tags).', vision: true },
+  { id: 'bartowski/Meta-Llama-3.1-8B-Instruct-GGUF:Q4_K_M', alias: 'llama-3.1-8b-instruct', name: 'Llama 3.1 8B', gb: 4.9, needGb: 6.5, note: 'Bigger: better at harder questions, slower.', big: true },
+  { id: 'ggml-org/gemma-3-12b-it-GGUF:Q4_K_M', alias: 'gemma-3-12b-it', name: 'Gemma 3 12B', gb: 8.2, needGb: 10, note: 'Bigger: the best answers here, for a large graphics card.', big: true, vision: true },
+]);
+
+export const serverModel = (id) => SERVER_MODELS.find((m) => m.id === id) || null;
+
+/**
+ * The models to offer for this computer, and the one recommended: the
+ * smallest that does the job well where it runs. A graphics card (or
+ * Apple silicon's shared memory) runs a 4B model quickly; on the processor
+ * alone a 1B or 3B model keeps answers quick.
+ * @param {{ramGb?: number, vramGb?: number, unified?: boolean}} specs
+ * @returns {{ room: number, gpu: boolean, models: Array<object & {fits: boolean, recommended: boolean}> }}
+ *   room: the memory a model may take (GB)
+ */
+export function serverModels(specs) {
+  const ram = Number(specs?.ramGb) || 0;
+  const vram = Number(specs?.vramGb) || 0;
+  // Apple silicon: the graphics may use about two thirds of the memory
+  const gpu = vram >= MIN_VRAM_GB || Boolean(specs?.unified && ram >= 8);
+  const room = vram >= MIN_VRAM_GB ? vram : specs?.unified ? ram * 0.66 : ram * 0.5;
+  let pick;
+  if (gpu) pick = room >= 6 ? 'gemma-3-4b-it' : room >= 4 ? 'llama-3.2-3b-instruct' : 'gemma-3-1b-it';
+  else pick = ram >= 16 ? 'llama-3.2-3b-instruct' : ram >= MIN_RAM_GB ? 'gemma-3-1b-it' : '';
+  const models = SERVER_MODELS.map((m) => ({ ...m, fits: m.needGb <= room, recommended: m.alias === pick }))
+    // the bigger ones only where they fit
+    .filter((m) => !m.big || m.fits);
+  return { room: Math.round(room * 10) / 10, gpu, models };
+}
+
+/** The port for a server CloverEye starts: llama.cpp's usual one, unless a
+ *  server found already uses it. */
+export function serverPort(servers) {
+  const used = new Set((servers || []).map((s) => s.port));
+  return [8080, 8081, 8082, 8090].find((p) => !used.has(p)) || 8091;
+}
 
 export function aiDefaults() {
-  return { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal' };
+  // server: the model CloverEye starts llama.cpp's server with (when the
+  // assistant is on, at launch), '' when it uses a server of its own
+  return { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '' };
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -75,6 +130,7 @@ export function normalizeAi(raw) {
     model,
     vision: name(raw.vision), // the model that looks at pictures (library tags)
     reach: AI_REACHES.includes(raw.reach) ? raw.reach : d.reach,
+    server: serverModel(raw.server) ? raw.server : '',
   };
 }
 

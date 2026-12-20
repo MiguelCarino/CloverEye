@@ -20,6 +20,7 @@ use tauri::{Emitter, EventTarget, Manager};
 #[macro_use]
 mod diag;
 mod ai;
+mod ai_server;
 mod embed;
 mod extra;
 mod library;
@@ -599,6 +600,7 @@ fn main() {
         .manage(library::LibraryState::default())
         .manage(stats::StatsState::default())
         .manage(ai::AiState::default())
+        .manage(ai_server::ServerState::default())
         // saved threads' files, for CloverEye's own windows only (offline.rs)
         .register_asynchronous_uri_scheme_protocol(offline::SCHEME, offline::protocol)
         .register_asynchronous_uri_scheme_protocol(library::SCHEME, library::protocol)
@@ -714,6 +716,9 @@ fn main() {
             ai::ai_stop,
             ai::ai_loaded,
             ai::ai_unload,
+            ai_server::ai_server_start,
+            ai_server::ai_server_status,
+            ai_server::ai_server_stop,
             embed::embed_open,
             embed::embed_place,
             embed::embed_show,
@@ -722,6 +727,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running CloverEye")
         .run(|app, event| {
+            // The model server CloverEye started goes with it.
+            if let tauri::RunEvent::Exit = event {
+                ai_server::shutdown(app);
+                return;
+            }
             // Quitting (Cmd+Q, the app menu): each window closes with its
             // animation, and the last one to go ends the app.
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {

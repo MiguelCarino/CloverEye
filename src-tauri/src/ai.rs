@@ -3,9 +3,10 @@
 //
 // Local only: every request goes to 127.0.0.1 on a port; the page never
 // hands over an address, so nothing here can reach another machine. Nothing
-// is installed or downloaded; CloverEye only looks for servers that are
-// already running (llama.cpp's server first, then Ollama, LM Studio, Jan)
-// and lists their models.
+// is installed; CloverEye looks for servers that are already running
+// (llama.cpp's server first, then Ollama, LM Studio, Jan) and lists their
+// models. It can also start llama.cpp's server itself with a small model
+// (ai_server.rs), which then downloads that model the first time.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};

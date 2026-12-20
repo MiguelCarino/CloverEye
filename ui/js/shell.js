@@ -34,7 +34,7 @@ import { createStats } from './stats.js';
 import { statsView, statusText, FOURSTATS_URL } from './stats-view.js';
 import { askView, newAsk, stopAsk } from './ai-view.js';
 import { aiReady, extraPort } from './ai-model.js';
-import { idleDetect, runDetect, runMemory, unloadModel } from './ai-setup-view.js';
+import { idleDetect, runDetect, runMemory, serverActions, startAtLaunch, unloadModel } from './ai-setup-view.js';
 import { openLogDialog } from './log-dialog.js';
 import { createLibrary } from './library.js';
 import { createLibraryView } from './library-view.js';
@@ -1493,6 +1493,10 @@ export function openShell({
    *  root's click listener (and the middle-click one), read once by goto. */
   let clickIntent = null;
   let forcedIntent = null;
+  // A left click made with Ctrl/⌘ held: { from }, the box it was made on
+  // (where the watch flight starts). Set before the click reaches its
+  // control, dropped after it.
+  let ctrlOpen = null;
   function takeClickIntent() {
     const x = clickIntent;
     clickIntent = null;
@@ -1505,8 +1509,15 @@ export function openShell({
    *  `query`: a catalog's search. Says whether it opened (20 tabs at most). */
   function openTab(view, i = st.focus, { background = true, jump = null, query = '' } = {}) {
     clickIntent = null;
+    const ctrl = ctrlOpen;
+    ctrlOpen = null;
     const pane = st.panes[Math.max(0, Math.min(i, st.panes.length - 1))];
     if (!pane || !view || pane.motion?.kind === 'closing') return false;
+    // A thread opened with Ctrl/⌘ held (not a middle click) is watched too,
+    // and flies to the watched threads in the sidebar.
+    const watchIt = () => {
+      if (ctrl && view.kind === 'thread') watchOpened(view.board, view.no, ctrl.from);
+    };
     // A pane never has the same view twice: the tab it has is pointed at
     // (and shown, unless the tab was asked for in the background), with
     // the post to scroll to or the search that came with this one.
@@ -1522,6 +1533,7 @@ export function openShell({
         if (jump || query) renderPane(at);
       } else if (!background) activateTab(at, have);
       flashTab(pane, have);
+      watchIt();
       return true;
     }
     const tab = newTab(view, tabOf(pane).id);
@@ -1541,6 +1553,7 @@ export function openShell({
       pane.active = r.active;
       primeTitle(view);
       patchStrip(pane, tab.id);
+      watchIt();
       return true;
     }
     const boardsBefore = activeBoardsKey();
@@ -1550,6 +1563,7 @@ export function openShell({
     if (pane.motion?.kind !== 'closing') pane.motion = null;
     takeJump(pane);
     showPaneView(at, wasRail, boardsBefore);
+    watchIt();
     return true;
   }
 
@@ -2893,9 +2907,10 @@ export function openShell({
   /** Watches a thread, or stops. `op`: its catalog entry, when it is
    *  watched from a catalog card and is not loaded here: its title, and
    *  what it has so far counts as read (its newest reply the catalog shows). */
-  function toggleWatchThread(board, no, op = null) {
+  function toggleWatchThread(board, no, op = null, { addOnly = false, from = null } = {}) {
     const posts = st.threads[tkey(board, no)]?.posts;
     const was = M.isWatched(settings, board, no);
+    if (was && addOnly) return;
     const last = op?.last_replies?.length ? op.last_replies[op.last_replies.length - 1]?.no : 0;
     const next = M.toggleWatch(settings, {
       board,
@@ -2908,13 +2923,91 @@ export function openShell({
       toast(`At most ${M.MAX_WATCHED} watched threads.`);
       return;
     }
-    log.info('watch', was ? 'watch.removed' : 'watch.added', { board, thread: no, watched: next.watched?.length || 0 });
+    log.info('watch', was ? 'watch.removed' : 'watch.added', { board, thread: no, watched: next.watched?.length || 0, ...(addOnly ? { via: 'ctrl-open' } : {}) });
     save(next, { now: true });
     toast(was ? 'No longer watching this thread' : 'Watching this thread');
     renderRail();
     // the thread, and the catalogs whose card says so
     renderPanes((v) => R.showsThread(board, no)(v) || (v.kind === 'board' && v.board === board) || showsFav(v, board));
     showUnread();
+    if (!was && from) flyToWatched(from, board, no);
+  }
+
+  /** A thread opened with Ctrl/⌘ held: watched (if it is not yet), with
+   *  its catalog card's last replies for the title and what is seen. */
+  function watchOpened(board, no, from) {
+    if (M.isWatched(settings, board, no)) return;
+    const op = st.cats[board]?.threads?.find((t) => t.no === no) || null;
+    toggleWatchThread(board, no, op, { addOnly: true, from });
+  }
+
+  /** The watch flight: a bell leaves the card (or link) Ctrl+clicked and
+   *  lands on the thread's row under Watched threads, which lights up;
+   *  with the sidebar hidden (or a narrow window) it lands on the
+   *  sidebar's button. Reduced motion: only the landing lights up. */
+  const WATCH_FLY_MS = 720;
+  function flyToWatched(from, board, no) {
+    const key = `watched-${board}-${no}`;
+    const shown = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
+    };
+    const targetEl = () => {
+      const item = root.querySelector(`:scope > nav.rail [data-key="${key}"]`);
+      const rail = item?.closest('.rail__scroll');
+      if (item && rail && shown(rail)) return item;
+      const toggle = root.querySelector('[data-key="rail-toggle"]');
+      return shown(toggle) ? toggle : null;
+    };
+    const land = () => {
+      const el = targetEl();
+      if (!el) return;
+      el.classList.remove('watch-landed');
+      void el.offsetWidth; // the animation starts again
+      el.classList.add('watch-landed');
+      setTimeout(() => el.classList.remove('watch-landed'), 1200);
+    };
+    const target = targetEl();
+    if (target?.matches('.rail__item')) target.scrollIntoView({ block: 'nearest' });
+    const to = target?.getBoundingClientRect();
+    if (!to || matchMedia('(prefers-reduced-motion: reduce)').matches || typeof document.body.animate !== 'function') {
+      land();
+      return;
+    }
+    log.debug('watch', 'watch.fly', { board, thread: no, to: target.matches('.rail__item') ? 'row' : 'sidebar-button' });
+    // the card's outline, shrinking where it was
+    const ghost = h('div', { class: 'watch-ghost', 'aria-hidden': 'true', style: { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, '--hue': M.boardHue(board) } });
+    // the bell, flying in an arc to the row
+    const bell = h('div', { class: 'watch-fly', 'aria-hidden': 'true', style: { '--hue': M.boardHue(board) } }, icon('bell'));
+    document.body.append(ghost, bell);
+    ghost.animate(
+      [
+        { opacity: 0.9, transform: 'scale(1)' },
+        { opacity: 0, transform: 'scale(0.6)' },
+      ],
+      { duration: WATCH_FLY_MS * 0.45, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' },
+    ).onfinish = () => ghost.remove();
+    const SIZE = 30;
+    const x0 = from.left + from.width / 2 - SIZE / 2;
+    const y0 = from.top + Math.min(from.height / 2, 60) - SIZE / 2;
+    const x1 = to.left + Math.min(to.width / 2, 24) - SIZE / 2;
+    const y1 = to.top + to.height / 2 - SIZE / 2;
+    const lift = Math.min(140, 40 + Math.abs(x1 - x0) * 0.15);
+    const at = (x, y, sc, o = 1) => ({ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${sc})`, opacity: o });
+    const fly = bell.animate(
+      [
+        { ...at(x0, y0, 0.4, 0), offset: 0 },
+        { ...at(x0, y0 - 12, 1.15), offset: 0.18, easing: 'cubic-bezier(.4,0,.6,1)' },
+        { ...at((x0 + x1) / 2, Math.min(y0, y1) - lift, 1), offset: 0.55, easing: 'cubic-bezier(.3,0,.7,1)' },
+        { ...at(x1, y1, 0.55, 0.85), offset: 1 },
+      ],
+      { duration: WATCH_FLY_MS, fill: 'forwards' },
+    );
+    fly.onfinish = fly.oncancel = () => {
+      bell.remove();
+      land();
+    };
   }
 
   /** Alerts in the sidebar, with how many are new: once there is a Notify
@@ -3075,7 +3168,23 @@ export function openShell({
   }
 
   /** What the assistant's detection found: in the Settings panes. */
-  const redrawSettings = () => renderPanes((v) => v.kind === 'settings');
+  const redrawSettings = () => !closed && renderPanes((v) => v.kind === 'settings');
+
+  // llama.cpp's server CloverEye starts (Settings → Assistant), and the one
+  // it started before, again at launch while the assistant is on
+  const aiServer = serverActions({
+    bridge,
+    detect: st.aiDetect,
+    getAi: () => settings.ai,
+    setAi: (ai) => {
+      if (closed) return;
+      log.info('settings', 'settings.changed', { ai: 1, via: 'ai-server' });
+      save({ ...settings, ai }, { now: true });
+      render();
+    },
+    after: redrawSettings,
+  });
+  if (initial?.ai?.server) queueMicrotask(() => startAtLaunch(bridge, settings.ai));
 
   /** Frees the model's memory, says what happened, and checks again. */
   async function unloadAi(ai = settings.ai) {
@@ -3186,7 +3295,12 @@ export function openShell({
     let windowTitle;
     if (v.kind === 'settings') {
       if (st.aiDetect.status === 'idle') {
-        queueMicrotask(() => runDetect(bridge, st.aiDetect, extraPort(settings.ai), redrawSettings).then(() => runMemory(bridge, st.aiDetect, settings.ai, redrawSettings)));
+        queueMicrotask(() =>
+          runDetect(bridge, st.aiDetect, extraPort(settings.ai), redrawSettings).then(() => {
+            aiServer?.follow();
+            return runMemory(bridge, st.aiDetect, settings.ai, redrawSettings);
+          }),
+        );
       }
       title = [h('span', { class: 'centre__title-text', text: 'Settings' })];
       windowTitle = 'Settings';
@@ -3200,6 +3314,7 @@ export function openShell({
             detect: st.aiDetect,
             onDetect: (port) => runDetect(bridge, st.aiDetect, port, redrawSettings).then(() => runMemory(bridge, st.aiDetect, settings.ai, redrawSettings)),
             onUnload: (ai) => unloadAi(ai),
+            server: aiServer,
           },
           diagnostics: {
             text: () => bridge.diagnosticsText(),
@@ -4383,10 +4498,20 @@ export function openShell({
     (e) => {
       clickIntent = forcedIntent || T.clickTab(e);
       if (clickIntent) setTimeout(() => (clickIntent = null), 0);
+      const from = e.target?.closest?.('button, a, [role="button"]') || e.target;
+      ctrlOpen = !forcedIntent && e.button === 0 && (e.ctrlKey || e.metaKey) && from?.getBoundingClientRect ? { from: from.getBoundingClientRect() } : null;
+      if (ctrlOpen) setTimeout(() => (ctrlOpen = null), 0);
     },
     { capture: true, signal: ac.signal },
   );
-  root.addEventListener('click', () => (clickIntent = null), { signal: ac.signal });
+  root.addEventListener(
+    'click',
+    () => {
+      clickIntent = null;
+      ctrlOpen = null;
+    },
+    { signal: ac.signal },
+  );
 
   // A middle click on what navigates: the same as Ctrl+click. Catalog
   // cards draw their own (browse.js); quote and board links open their

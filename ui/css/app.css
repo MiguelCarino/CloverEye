@@ -3189,6 +3189,66 @@ video.post__media {
   }
 }
 
+/* A thread opened with Ctrl/⌘ is watched: its card's outline shrinks
+   away and a bell flies to its row under Watched threads (shell.js
+   flyToWatched), which lights up when it lands. */
+.watch-ghost {
+  position: fixed;
+  z-index: 980;
+  pointer-events: none;
+  border: 2px solid hsl(var(--hue, 45) var(--tag-s) var(--tag-l));
+  border-radius: var(--radius-md);
+  background: hsl(var(--hue, 45) var(--tag-s) var(--tag-l) / 0.12);
+  transform-origin: center;
+}
+
+.watch-fly {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 981;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  pointer-events: none;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    0 0 0 3px hsl(var(--hue, 45) var(--tag-s) var(--tag-l) / 0.55),
+    0 6px 18px rgb(0 0 0 / 0.35);
+  will-change: transform, opacity;
+}
+
+.watch-fly .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.watch-landed {
+  animation: watch-landed 1.1s var(--ease);
+}
+
+@keyframes watch-landed {
+  0% {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watch-landed {
+    animation: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+}
+
 .pane-tab__btn {
   flex: 1;
   min-width: 0;
@@ -5972,6 +6032,173 @@ button.post__id:hover {
 
 .ai-port {
   max-width: 10em;
+}
+
+/* llama.cpp's server, started by CloverEye (ai-setup-view.js serverEl):
+   the models for this computer, then its progress */
+.ai-start {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ai-models {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ai-model {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.ai-model:has(input:checked) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.ai-model:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-model input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.ai-model--big {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ai-model__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-model__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.ai-model__note {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ai-model__size {
+  font-size: var(--fs-xs, 0.8rem);
+  color: var(--text-faint);
+}
+
+.ai-install {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.ai-server__body {
+  display: grid;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-server[data-state='starting'] > .icon,
+.ai-server[data-state='downloading'] > .icon,
+.ai-server[data-state='loading'] > .icon {
+  animation: ai-server-spin 1.2s linear infinite;
+}
+
+@keyframes ai-server-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-server__clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+/* how long it takes is not known: a stripe running along */
+.ai-server__bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.ai-server__bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: ai-server-bar 1.4s var(--ease) infinite;
+}
+
+@keyframes ai-server-bar {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(290%);
+  }
+}
+
+.ai-server__out,
+.ai-server__tail {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs, 0.8rem);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ai-server__out {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-server__tail {
+  max-height: 9em;
+  overflow: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-server > .icon,
+  .ai-server__bar span {
+    animation: none;
+  }
+
+  .ai-server__bar span {
+    width: 100%;
+    opacity: 0.5;
+  }
 }
 
 /* the diagnostics report, read in place (log-dialog.js) */

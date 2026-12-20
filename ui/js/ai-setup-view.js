@@ -1,8 +1,9 @@
 // The assistant's controls, in setup (its own step) and Settings →
 // Assistant: what was found on this computer, whether it is recommended,
 // the switch, the model, and in Settings how much a question reads and a
-// server on another port. Nothing is installed: when no server runs, the
-// step says how to get one.
+// server on another port. Nothing is installed: when no server runs,
+// CloverEye offers to start llama.cpp's server itself with a small model
+// fit for this computer (ai_server.rs), or says how to install it.
 
 import { h, icon, toast, copyText } from './dom.js';
 import * as A from './ai-model.js';
@@ -25,7 +26,119 @@ const ASKABLE = new Set(['llamacpp', 'ollama']);
 /** The detection state both places keep: { status, servers, specs, error,
  *  memory }; memory is what the chosen server holds now ({ status,
  *  supported, models }). */
-export const idleDetect = () => ({ status: 'idle', servers: [], specs: null, error: '', memory: { status: 'idle', supported: false, models: [] } });
+export const idleDetect = () => ({
+  status: 'idle',
+  servers: [],
+  specs: null,
+  error: '',
+  memory: { status: 'idle', supported: false, models: [] },
+  // llama.cpp's server CloverEye starts (ai_server_status), and the model
+  // picked to start it with
+  server: { state: 'none', path: null },
+  pick: '',
+  following: false,
+});
+
+/** The server CloverEye started is on its way: downloading, loading. */
+const BUSY = new Set(['starting', 'downloading', 'loading']);
+export const serverBusy = (detect) => BUSY.has(detect?.server?.state);
+
+/** Follows the server CloverEye started until it answers or stops, once a
+ *  second: `after` redraws, `onReady(status)` when it answers. */
+export function followServer(bridge, detect, after, onReady) {
+  if (detect.following || !bridge?.aiServerStatus) return;
+  detect.following = true;
+  const tick = async () => {
+    let s = null;
+    try {
+      s = await bridge.aiServerStatus();
+    } catch (e) {
+      log.warn('ai', 'ai.server.status.failed', { kind: errorKind(e) });
+    }
+    if (s) detect.server = s;
+    if (s && BUSY.has(s.state)) {
+      after();
+      setTimeout(tick, 1000);
+      return;
+    }
+    detect.following = false;
+    if (s?.state === 'ready') {
+      log.info('ai', 'ai.server.ready', { model: String(s.model || ''), port: Number(s.port) || 0, seconds: Number(s.seconds) || 0 });
+      await onReady?.(s);
+    } else if (s?.state === 'exited') {
+      log.warn('ai', 'ai.server.exited', { model: String(s.model || ''), code: Number(s.code ?? -1), seconds: Number(s.seconds) || 0 });
+    }
+    after();
+  };
+  setTimeout(tick, 600);
+}
+
+/**
+ * Start and Stop for llama.cpp's server, for setup and Settings: `getAi`
+ * reads the settings' ai now, `setAi` stores a new one, `after` redraws.
+ * Once the server answers, the assistant is on with its model.
+ */
+export function serverActions({ bridge, detect, getAi, setAi, after }) {
+  if (!bridge?.aiServerStart) return null;
+  const ready = async (s) => {
+    await runDetect(bridge, detect, s.port, after);
+    setAi(A.normalizeAi({ ...getAi(), enabled: true, kind: 'llamacpp', port: s.port, model: s.alias, server: s.model }));
+  };
+  return {
+    async start(id) {
+      const m = A.serverModel(id);
+      if (!m) return;
+      const ai = getAi();
+      const port = A.serverPort(detect.servers);
+      const gpu = A.serverModels(detect.specs).gpu;
+      detect.server = { state: 'starting', path: detect.server?.path || null, model: id, alias: m.alias, port, seconds: 0, tail: [] };
+      after();
+      log.info('ai', 'ai.server.start', { model: id, port, gpu });
+      try {
+        detect.server = await bridge.aiServerStart(id, port, A.AI_CTX[ai.reach] || A.AI_CTX.normal, gpu);
+      } catch (e) {
+        detect.server = { state: 'failed', path: detect.server?.path || null, model: id, error: String(e?.message || e) };
+        log.warn('ai', 'ai.server.start.failed', { model: id, kind: errorKind(e) });
+        after();
+        return;
+      }
+      after();
+      followServer(bridge, detect, after, ready);
+    },
+    async stop() {
+      log.info('ai', 'ai.server.stop', { model: String(detect.server?.model || '') });
+      try {
+        detect.server = await bridge.aiServerStop();
+      } catch (e) {
+        log.warn('ai', 'ai.server.stop.failed', { kind: errorKind(e) });
+      }
+      // stopped on purpose: the assistant is off, and it is not started
+      // again at the next launch
+      const ai = getAi();
+      if (ai.server) setAi(A.normalizeAi({ ...ai, enabled: false, server: '' }));
+      after();
+      runDetect(bridge, detect, 0, after);
+    },
+    /** A start under way (Settings opened meanwhile): followed again. */
+    follow() {
+      if (BUSY.has(detect.server?.state)) followServer(bridge, detect, after, ready);
+    },
+  };
+}
+
+/** Starts the server the settings name at launch, when the assistant is on
+ *  and CloverEye started it before (nothing to follow: Ask waits for it). */
+export async function startAtLaunch(bridge, ai, specs = null) {
+  if (!bridge?.aiServerStart || !ai?.enabled || !ai.server || !A.serverModel(ai.server)) return;
+  try {
+    const now = await bridge.aiServerStatus();
+    if (now?.state && now.state !== 'none' && now.state !== 'exited') return;
+    const r = await bridge.aiServerStart(ai.server, ai.port || 8080, A.AI_CTX[ai.reach] || A.AI_CTX.normal, specs ? A.serverModels(specs).gpu : true);
+    log.info('ai', 'ai.server.launch', { model: ai.server, port: ai.port || 8080, state: String(r?.state || '') });
+  } catch (e) {
+    log.warn('ai', 'ai.server.launch.failed', { model: ai.server, kind: errorKind(e) });
+  }
+}
 
 /** Asks the chosen server what it holds in memory (llama.cpp's router mode
  *  and Ollama can say). */
@@ -112,6 +225,15 @@ export async function runDetect(bridge, detect, port, after) {
   detect.status = 'checking';
   after();
   const end = log.time('ai', 'ai.detected', 'info');
+  if (bridge.aiServerStatus) {
+    bridge
+      .aiServerStatus()
+      .then((s) => {
+        // a start the page is following keeps its own state
+        if (s && !detect.following && detect.server?.state !== 'starting') detect.server = s;
+      })
+      .catch(() => {});
+  }
   try {
     const r = await bridge.aiDetect(port || 0);
     detect.servers = Array.isArray(r?.servers) ? r.servers : [];
@@ -139,7 +261,7 @@ export async function runDetect(bridge, detect, port, after) {
 
 const fmtGb = (n) => (Number(n) >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
 
-function verdictEl(detect, servers, os) {
+function verdictEl(detect, servers) {
   if (detect.status === 'checking' || detect.status === 'idle') {
     return h('p', { class: 'state-line', role: 'status' }, icon('refresh'), 'Looking for a model server on this computer…');
   }
@@ -170,10 +292,7 @@ function verdictEl(detect, servers, os) {
         'div',
         {},
         h('strong', { text: 'This computer can run a local model' }),
-        h('p', { text: `It has ${specText}, but no model server is running. To use the assistant, install llama.cpp, start its server with a model (downloaded the first time, about 5 GB), then press Look again:` }),
-        command(A.LLAMA_INSTALL[os], 'ai-copy-install'),
-        os === 'linux' ? h('p', { class: 'field__hint', text: 'That is for Fedora. Elsewhere: brew install llama.cpp, or a release from github.com/ggml-org/llama.cpp.' }) : null,
-        command(A.LLAMA_RUN, 'ai-copy-run'),
+        h('p', { text: `It has ${specText}, but no model server is running.` }),
         h('p', { class: 'field__hint', text: 'Already have Ollama, LM Studio or Jan? CloverEye finds them too.' }),
       ),
     );
@@ -186,6 +305,147 @@ function verdictEl(detect, servers, os) {
   );
 }
 
+const clock = (sec) => {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+};
+
+/** llama.cpp's server, started by CloverEye: the models for this computer
+ *  and Start; its progress; that it runs (and Stop); why it stopped. */
+function serverEl({ detect, os, server, verdict, full }) {
+  if (!server || detect.status !== 'done') return null;
+  const s = detect.server || { state: 'none' };
+  const plan = A.serverModels(detect.specs);
+  const own = BUSY.has(s.state) || s.state === 'ready';
+  // offered when no server runs, in Settings, and while CloverEye's runs
+  if (!own && verdict !== 'capable' && !(full && verdict === 'ready')) return null;
+  if (!own && !plan.models.some((m) => m.fits)) return null;
+  const model = A.serverModel(s.model);
+  const name = model?.name || s.alias || s.model || '';
+  const stopBtn = (label) => h('button', { type: 'button', class: 'btn', 'data-key': 'ai-server-stop', onclick: () => server.stop() }, icon('x'), label);
+  if (BUSY.has(s.state)) {
+    const line =
+      s.state === 'downloading'
+        ? `Downloading ${name} (${model?.gb} GB, only the first time)…`
+        : s.state === 'loading'
+          ? `Loading ${name} into memory…`
+          : 'Starting llama.cpp’s server…';
+    const last = s.tail?.length ? s.tail[s.tail.length - 1] : '';
+    return h(
+      'div',
+      { class: 'callout ai-server', 'data-key': 'ai-server', 'data-state': s.state },
+      icon('refresh'),
+      h(
+        'div',
+        { class: 'ai-server__body' },
+        h('strong', { text: 'Starting the model server' }),
+        h('p', { role: 'status', class: 'ai-server__line' }, h('span', { text: line }), ' ', h('span', { class: 'ai-server__clock', translate: 'no', text: clock(s.seconds) })),
+        h('div', { class: 'ai-server__bar', 'aria-hidden': 'true' }, h('span')),
+        last ? h('p', { class: 'ai-server__out', translate: 'no', text: last }) : null,
+        h('div', { class: 'inline' }, stopBtn('Stop')),
+      ),
+    );
+  }
+  if (s.state === 'ready') {
+    return h(
+      'div',
+      { class: 'callout callout--ok ai-server', 'data-key': 'ai-server', 'data-state': 'ready' },
+      icon('check'),
+      h(
+        'div',
+        { class: 'ai-server__body' },
+        h('strong', { text: `The model server is running (${name})` }),
+        h('p', { text: `CloverEye started llama.cpp’s server with ${name} on port ${s.port}. It stops when CloverEye quits, and starts again with it while the assistant is on.` }),
+        h('div', { class: 'inline' }, stopBtn('Stop the server')),
+      ),
+    );
+  }
+  // nothing started (or it stopped): the models, and Start
+  const fitting = plan.models.filter((m) => m.fits);
+  const pick = (fitting.find((m) => m.id === detect.pick) || plan.models.find((m) => m.recommended) || fitting[0])?.id || '';
+  const why =
+    s.state === 'exited'
+      ? h(
+          'div',
+          { class: 'callout callout--warn', 'data-key': 'ai-server-failed' },
+          icon('info'),
+          h(
+            'div',
+            {},
+            h('strong', { text: `llama.cpp’s server stopped (${name})` }),
+            h('p', { text: 'It may have run out of memory, or the model could not be downloaded. A smaller model may work. What it said last:' }),
+            h('pre', { class: 'ai-server__tail', translate: 'no', text: (s.tail || []).slice(-6).join('\n') }),
+          ),
+        )
+      : s.state === 'failed'
+        ? h('div', { class: 'callout callout--warn', 'data-key': 'ai-server-failed' }, icon('info'), h('div', { text: s.error || 'The model server did not start.' }))
+        : null;
+  return h(
+    'div',
+    { class: 'field ai-start', 'data-key': 'ai-server', 'data-state': s.state },
+    h('div', { class: 'field__label', id: 'ai-start-t', text: verdict === 'ready' ? 'Or start a small model here' : 'Start a model server' }),
+    h('p', {
+      class: 'field__hint',
+      text: 'CloverEye can start llama.cpp’s server itself, with a small model that sums up threads and answers simple questions about them. The model is downloaded once from Hugging Face; after that everything stays on this computer.',
+    }),
+    why,
+    h(
+      'div',
+      { class: 'ai-models', role: 'radiogroup', 'aria-labelledby': 'ai-start-t' },
+      plan.models.map((m) =>
+        h(
+          'label',
+          { class: `ai-model${m.fits ? '' : ' ai-model--big'}` },
+          h('input', {
+            type: 'radio',
+            name: 'ai-server-model',
+            value: m.alias,
+            checked: m.id === pick,
+            disabled: !m.fits,
+            'data-key': `ai-server-${m.alias}`,
+            onchange: () => {
+              detect.pick = m.id;
+            },
+          }),
+          h(
+            'span',
+            { class: 'ai-model__text' },
+            h('span', { class: 'ai-model__name' }, h('span', { translate: 'no', text: m.name }), m.recommended ? h('span', { class: 'pill pill--ok', text: 'Recommended' }) : null),
+            h('span', { class: 'ai-model__note', text: m.note }),
+            h('span', { class: 'ai-model__size', text: m.fits ? `${m.gb} GB download · about ${m.needGb} GB of memory` : `Too big for this computer: about ${m.needGb} GB of memory` }),
+          ),
+        ),
+      ),
+    ),
+    s.path
+      ? h(
+          'div',
+          { class: 'inline' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn--primary',
+              'data-key': 'ai-server-start',
+              disabled: !pick,
+              onclick: () => server.start(fitting.find((m) => m.id === detect.pick)?.id || pick),
+            },
+            icon('play'),
+            'Start the server',
+          ),
+        )
+      : h(
+          'div',
+          { class: 'ai-install' },
+          h('p', { text: 'llama.cpp is not installed. Install it, then press Look again:' }),
+          command(A.LLAMA_INSTALL[os], 'ai-copy-install'),
+          os === 'linux' ? h('p', { class: 'field__hint', text: 'That is for Fedora. Elsewhere: brew install llama.cpp, or a release from github.com/ggml-org/llama.cpp.' }) : null,
+        ),
+    pick ? h('p', { class: 'field__hint', text: 'Or start it yourself in a terminal:' }) : null,
+    pick ? command(A.runCommand(pick), 'ai-copy-run') : null,
+  );
+}
+
 /**
  * @param {object} o
  * @param {object} o.ai             settings.ai
@@ -194,8 +454,9 @@ function verdictEl(detect, servers, os) {
  * @param {(port?: number) => void} o.onDetect  look again
  * @param {(ai: object) => void} [o.onUnload]  frees the model's memory (also when switched off)
  * @param {boolean} [o.full]        Settings: how much a question reads, another port, memory
+ * @param {object|null} [o.server]  serverActions(): start llama.cpp's server
  */
-export function assistantControls({ ai, detect, onChange, onDetect, onUnload = null, full = false, os = A.osOf(globalThis.navigator?.platform, globalThis.navigator?.userAgent) }) {
+export function assistantControls({ ai, detect, onChange, onDetect, onUnload = null, server = null, full = false, os = A.osOf(globalThis.navigator?.platform, globalThis.navigator?.userAgent) }) {
   const servers = detect.status === 'done' ? detect.servers : [];
   const options = servers.flatMap((s) => A.chatModels(s.models).map((model) => ({ kind: s.kind, port: s.port, model })));
   const current = options.find((x) => x.kind === ai.kind && x.port === ai.port && x.model === ai.model);
@@ -227,10 +488,12 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
     onDetect(raw ? port : 0);
   };
 
+  const verdict = detect.status === 'done' ? A.recommend(detect.specs, servers) : '';
   return h(
     'div',
     { class: 'ai-controls' },
-    verdictEl(detect, servers, os),
+    verdictEl(detect, servers),
+    serverEl({ detect, os, server, verdict, full }),
     h(
       'div',
       { class: 'switch-row' },
@@ -251,9 +514,11 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
         disabled: !canTurnOn,
         onclick: () => {
           if (ai.enabled) {
-            // switched off: the model's memory is freed too
+            // switched off: the model's memory is freed too (the server
+            // CloverEye started stops)
             set({ enabled: false });
-            onUnload?.(ai);
+            if (ai.server && detect.server?.state === 'ready' && server) server.stop();
+            else onUnload?.(ai);
             return;
           }
           const pick = current || A.pickModel(ai, servers);
@@ -282,7 +547,7 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
               h('option', { value: String(i), selected: x === current, translate: 'no', text: `${x.model} · ${A.AI_KIND_LABELS[x.kind] || x.kind}${A.extraPort(x) ? ` :${x.port}` : ''}` }),
             ),
           ),
-          h('p', { class: 'field__hint', text: 'A model of 7 or 8 billion parameters answers well; smaller ones are faster but miss more.' }),
+          h('p', { class: 'field__hint', text: 'For summaries and simple questions a small model (1 to 4 billion parameters) is enough, and quick; bigger ones answer harder questions better.' }),
         )
       : null,
     full

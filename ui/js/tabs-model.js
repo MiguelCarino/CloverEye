@@ -113,14 +113,21 @@ export function pickIndex(digit, count) {
 /**
  * What a key press does to the tabs, or null: Ctrl+T a new tab, Ctrl+W
  * close, Ctrl+Shift+T reopen the last closed, Ctrl+Tab / Ctrl+PageDown the
- * next tab, Ctrl+Shift+Tab / Ctrl+PageUp the one before, Ctrl+1…9 pick
- * one. ⌘ works as Ctrl (a Mac), except with Tab (the system's app switcher).
+ * next tab, Ctrl+Shift+Tab / Ctrl+PageUp the one before, Ctrl+1…9 or
+ * Alt+1…9 pick one. ⌘ works as Ctrl (a Mac), except with Tab (the system's app switcher).
  * @param {{key?: string, code?: string, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean, altKey?: boolean}} e
  * @returns {{kind: 'new'|'close'|'reopen'|'next'|'prev'|'pick', digit?: number} | null}
  */
 export function tabKeyAction(e) {
-  if (!e || e.altKey || !(e.ctrlKey || e.metaKey)) return null;
+  if (!e) return null;
   const key = String(e.key || '');
+  // Alt+1…9 picks a tab too (as in Firefox on Linux and Windows); AltGr
+  // (Ctrl+Alt) and Alt with Shift or ⌘ stay the layout's.
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    const digit = /^Digit([1-9])$/.exec(e.code || '')?.[1] || (/^[1-9]$/.test(key) ? key : null);
+    return digit ? { kind: 'pick', digit: Number(digit) } : null;
+  }
+  if (e.altKey || !(e.ctrlKey || e.metaKey)) return null;
   if (key === 'Tab') return e.ctrlKey ? { kind: e.shiftKey ? 'prev' : 'next' } : null;
   if (key === 'PageDown' || key === 'PageUp') return e.shiftKey ? null : { kind: key === 'PageDown' ? 'next' : 'prev' };
   // the letter typed; e.code only when the layout types no Latin letter

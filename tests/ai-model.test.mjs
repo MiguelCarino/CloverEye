@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import * as A from '../ui/js/ai-model.js';
 import { buildMessages, postBlock, systemPrompt } from '../ui/js/ai-prompt.js';
@@ -12,10 +13,13 @@ import { normalizeSettings, defaults } from '../ui/js/setup-model.js';
 const post = (no, com, extra = {}) => ({ no, com, time: 1_794_000_000 + no, ...extra });
 
 test('settings: off by default, kept only when sound', () => {
-  assert.deepEqual(A.aiDefaults(), { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal' });
+  assert.deepEqual(A.aiDefaults(), { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '' });
   assert.deepEqual(defaults().ai, A.aiDefaults());
   const ok = { enabled: true, kind: 'ollama', port: 11434, model: ' llama3.1:8b ', vision: 'llava:7b', reach: 'long' };
-  assert.deepEqual(A.normalizeAi(ok), { enabled: true, kind: 'ollama', port: 11434, model: 'llama3.1:8b', vision: 'llava:7b', reach: 'long' });
+  assert.deepEqual(A.normalizeAi(ok), { enabled: true, kind: 'ollama', port: 11434, model: 'llama3.1:8b', vision: 'llava:7b', reach: 'long', server: '' });
+  // the model CloverEye starts its server with: only one it knows
+  assert.equal(A.normalizeAi({ ...ok, server: 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M' }).server, 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M');
+  assert.equal(A.normalizeAi({ ...ok, server: 'evil/model' }).server, '');
   assert.deepEqual(A.normalizeAi({ enabled: 'yes', kind: 'openai', port: 70000, model: 'a\nb', reach: 'huge' }), A.aiDefaults());
   assert.equal(normalizeSettings({ ai: ok }).ai.model, 'llama3.1:8b');
   assert.deepEqual(normalizeSettings({}).ai, A.aiDefaults());
@@ -29,10 +33,10 @@ test('setup recommends it when a server runs, or says the computer can run one',
   const ollama = [{ kind: 'ollama', port: 11434, models: ['llama3.1:8b'] }];
   assert.equal(A.recommend({ ramGb: 8 }, ollama), 'ready', 'a running server wins over specs');
   assert.equal(A.recommend(big, []), 'capable');
-  assert.equal(A.recommend({ ramGb: 8, vramGb: 6 }, []), 'capable', 'a 6 GB graphics card');
-  assert.equal(A.recommend({ ramGb: 16, vramGb: 0 }, []), 'capable', '16 GB of memory');
+  assert.equal(A.recommend({ ramGb: 4, vramGb: 2 }, []), 'capable', 'a 2 GB graphics card runs the 1B model');
+  assert.equal(A.recommend({ ramGb: 8, vramGb: 0 }, []), 'capable', '8 GB of memory runs it on the processor');
   assert.equal(A.recommend({ ramGb: 16, unified: true }, []), 'capable', 'Apple silicon');
-  assert.equal(A.recommend({ ramGb: 8, vramGb: 4 }, []), 'below');
+  assert.equal(A.recommend({ ramGb: 4, vramGb: 1 }, []), 'below');
   assert.equal(A.recommend(null, []), 'below');
   assert.equal(A.recommend(big, [{ kind: 'ollama', port: 1, models: ['nomic-embed-text'] }]), 'capable', 'embedding models do not chat');
 });
@@ -188,6 +192,45 @@ test('llama.cpp first: kinds, ports, setup commands per system', () => {
   assert.equal(A.osOf('', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
   for (const os of ['linux', 'mac', 'windows']) assert.match(A.LLAMA_INSTALL[os], /llama/);
   assert.match(A.LLAMA_RUN, /^llama-server -hf \S+GGUF/);
+  assert.equal(A.runCommand('ggml-org/gemma-3-1b-it-GGUF:Q4_K_M'), 'llama-server -hf ggml-org/gemma-3-1b-it-GGUF:Q4_K_M -c 8192');
+});
+
+test('the server CloverEye starts: a small model, picked by the graphics memory', () => {
+  const rec = (specs) => A.serverModels(specs).models.find((m) => m.recommended)?.alias || '';
+  const shown = (specs) => A.serverModels(specs).models.map((m) => m.alias);
+  // a big card still gets a small model: summaries and simple questions
+  assert.equal(rec({ ramGb: 32, vramGb: 24 }), 'gemma-3-4b-it');
+  assert.equal(rec({ ramGb: 16, vramGb: 8 }), 'gemma-3-4b-it');
+  assert.equal(rec({ ramGb: 16, vramGb: 4 }), 'llama-3.2-3b-instruct');
+  assert.equal(rec({ ramGb: 8, vramGb: 2 }), 'gemma-3-1b-it');
+  assert.equal(rec({ ramGb: 32, unified: true }), 'gemma-3-4b-it', 'Apple silicon shares its memory');
+  assert.equal(rec({ ramGb: 8, unified: true }), 'llama-3.2-3b-instruct');
+  // no graphics card: on the processor, smaller is quicker
+  assert.equal(rec({ ramGb: 32, vramGb: 0 }), 'llama-3.2-3b-instruct');
+  assert.equal(rec({ ramGb: 8, vramGb: 0 }), 'gemma-3-1b-it');
+  assert.equal(rec({ ramGb: 4, vramGb: 0 }), '');
+  // the bigger models only where they fit; never recommended
+  assert.ok(shown({ ramGb: 32, vramGb: 24 }).includes('gemma-3-12b-it'));
+  assert.ok(!shown({ ramGb: 16, vramGb: 6 }).includes('gemma-3-12b-it'));
+  assert.ok(!shown({ ramGb: 16, vramGb: 6 }).includes('llama-3.1-8b-instruct'));
+  assert.ok(shown({ ramGb: 16, vramGb: 8 }).includes('llama-3.1-8b-instruct'));
+  for (const m of A.serverModels({ ramGb: 64, vramGb: 48 }).models) assert.ok(!(m.big && m.recommended), m.alias);
+  // what does not fit says so
+  const small = A.serverModels({ ramGb: 8, vramGb: 2 }).models;
+  assert.equal(small.find((m) => m.alias === 'gemma-3-1b-it').fits, true);
+  assert.equal(small.find((m) => m.alias === 'gemma-3-4b-it').fits, false);
+  // a port no server found uses
+  assert.equal(A.serverPort([]), 8080);
+  assert.equal(A.serverPort([{ port: 8080 }, { port: 11434 }]), 8081);
+});
+
+test('the models CloverEye starts are the ones the app allows (ai_server.rs)', () => {
+  const rs = readFileSync(new URL('../src-tauri/src/ai_server.rs', import.meta.url), 'utf8');
+  const allowed = [...rs.matchAll(/\("([^"]+GGUF:[^"]+)", "([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(
+    allowed,
+    A.SERVER_MODELS.map((m) => [m.id, m.alias]),
+  );
 });
 
 test('the browser preview streams an answer that cites, and Stop stops it', async () => {

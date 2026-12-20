@@ -12,7 +12,7 @@ import { tr } from './i18n.js';
 import { embedTitle } from './embeds.js';
 import { ago } from './browse-model.js';
 import { displayDefaults, postTime, posterName, fileView, autoExpands } from './display-model.js';
-import { assistantControls, idleDetect, runDetect, unloadModel } from './ai-setup-view.js';
+import { assistantControls, idleDetect, runDetect, serverActions, unloadModel } from './ai-setup-view.js';
 import { log } from './log.js';
 import { onVideoFail, videoFailBox } from './media.js';
 import { errorKind } from './log-model.js';
@@ -667,11 +667,24 @@ export function startSetup({ bridge, settings, rerun = false, boards = null, onF
   }
 
   /** Looks for model servers on this computer (never installs anything). */
+  const aiRedraw = () => {
+    if (!gone() && step().id === 'assistant') render('keep');
+  };
   function detectAi(port = 0) {
-    runDetect(bridge, st.ai, port, () => {
-      if (step().id === 'assistant') render('keep');
-    });
+    runDetect(bridge, st.ai, port, aiRedraw);
   }
+  // Start: llama.cpp's server with a small model (ai-setup-view.js)
+  const aiServer = serverActions({
+    bridge,
+    detect: st.ai,
+    getAi: () => st.draft.ai || M.defaults().ai,
+    setAi: (ai) =>
+      update((s) => {
+        s.ai = ai;
+        return s;
+      }),
+    after: aiRedraw,
+  });
 
   function next() {
     const v = M.validateStep(step().id, st.draft);
@@ -1409,6 +1422,7 @@ export function startSetup({ bridge, settings, rerun = false, boards = null, onF
             }),
           onDetect: (port) => detectAi(port),
           onUnload: (ai) => unloadModel(bridge, ai).then((r) => r.result === 'unloaded' && toast(r.text)),
+          server: aiServer,
         }),
       );
     },
