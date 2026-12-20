@@ -10,8 +10,8 @@ after `cargo tauri build`, against the AppDir the bundler left behind:
 Writes to out-dir:
     sources.tsv   source package <TAB> version, one line each, sorted
     files.tsv     AppDir path <TAB> binary package <TAB> source package
-                  (package "-": a file Tauri's bundler downloads, source in the tar)
-    tauri.txt     those downloads' projects, one each (tauri-gstreamer-plugin)
+                  (package "-": a prebuilt file Tauri's bundler puts in, source in the tar)
+    tauri.txt     those prebuilt files' projects, one each (tauri-gstreamer-plugin)
     unresolved.txt  AppDir files no package owns (generated caches only)
 
 It reads dpkg's own file lists (/var/lib/dpkg/info/*.list) and asks

@@ -141,12 +141,24 @@ python3 "$build/packaging/appimage-sources.py" target/release/bundle/appimage/Cl
 mkdir "$src/clovereye"
 copy_tree "$SRC" "$src/clovereye"
 cp -r target/release/bundle/appimage/CloverEye.AppDir/apprun-hooks "$src/appimage-tools-apprun-hooks"
-# Tauri's own prebuilt downloads (tauri.txt): the source at the release tag the bundler fetched, from its log.
+# Tauri's own prebuilt files (tauri.txt): the source at the release tag they come from. Bundlers up to
+# 2.10 download the GStreamer plugin, so the tag is in the download's address in the build log; from 2.11
+# the plugin is embedded in tauri-bundler, whose gst-plugin/README.md (in cargo's registry) names its tag.
+# Each lookup ends in `|| true`: under pipefail a grep that finds nothing would otherwise end the script
+# here without a word.
+bundler=$(grep -o 'tauri-bundler/[0-9][0-9.]*' /tmp/tauri-build.log | head -1 | cut -d/ -f2 || true)
 while read -r project; do
-  tag=$(grep -o "github.com/tauri-apps/$project/releases/download/[^/]*/" /tmp/tauri-build.log | head -1 | cut -d/ -f6)
-  [ -n "$tag" ] || { echo "no $project download in the build log: which release did Tauri bundle?" >&2; exit 1; }
+  tag=$(grep -o "github.com/tauri-apps/$project/releases/download/[^/]*/" /tmp/tauri-build.log | head -1 | cut -d/ -f6 || true)
+  how="downloaded by tauri-bundler $bundler"
+  if [ -z "$tag" ] && [ "$project" = tauri-gstreamer-plugin ] && [ -n "$bundler" ]; then
+    readme=$(ls "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"tauri-bundler-$bundler"/src/bundle/linux/gst-plugin/README.md 2>/dev/null | head -1 || true)
+    [ -z "$readme" ] || tag=$(grep -o 'gst-plugin-tauri-v[0-9][0-9.]*' "$readme" | head -1 || true)
+    how="embedded in tauri-bundler $bundler (its src/bundle/linux/gst-plugin/README.md)"
+  fi
+  [ -n "$tag" ] || { echo "the AppImage bundles $project, but neither the build log (no download of it) nor tauri-bundler ${bundler:-(version not in the log)}'s source says which release: see packaging/appimage-sources.py TAURI" >&2; exit 1; }
   curl -sSLf -o "$src/$project-$tag.tar.gz" "https://github.com/tauri-apps/$project/archive/refs/tags/$tag.tar.gz"
-  echo "$project $tag" >>"$src/tauri-downloads.txt"
+  echo "$project $tag $how" >>"$src/tauri-downloads.txt"
+  echo "$project: release $tag, $how"
 done <"$src/tauri.txt"
 while IFS=$'\t' read -r pkg ver; do
   mkdir -p "$src/ubuntu/$pkg"
@@ -176,9 +188,10 @@ unresolved.txt  Bundled files no package owns: caches generated at build time
 tauri-gstreamer-plugin-<tag>.tar.gz
                 The source (Apache-2.0 or MIT) of the GStreamer plugin
                 usr/lib/gstreamer-1.0/libgsttauriasset.so, which Tauri's
-                bundler downloads prebuilt from
+                bundler puts in prebuilt (downloaded, or embedded in the
+                bundler from 2.11) from
                 https://github.com/tauri-apps/tauri-gstreamer-plugin at that
-                release tag (tauri-downloads.txt).
+                release tag (tauri-downloads.txt says which and how).
 appimage-tools-apprun-hooks/
                 The start-up hooks written by linuxdeploy's GTK and GStreamer
                 plugins (MIT), as bundled. The AppImage runtime (MIT) is
