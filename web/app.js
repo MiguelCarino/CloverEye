@@ -51,13 +51,13 @@
   // Downloads: each dialog ([data-pkg]) asks for the platform, then the
   // architecture, and shows the command for a terminal and the package
   // itself. The page holds the first choice for browsers without scripts.
-  const V = '0.1.5';
+  const V = '0.1.6';
   const R = `https://github.com/MiguelCarino/CloverEye/releases/download/v${V}`;
   const PKG = {
     linux: {
       platforms: [['fc44', 'Fedora 44'], ['fc45', 'Fedora 45'], ['deb', 'Debian / Ubuntu'], ['appimage', 'Generic']],
       archs: [['x86_64', 'x86_64'], ['aarch64', 'ARM (aarch64)']],
-      only: { fc44: ['x86_64'], fc45: ['x86_64'], deb: ['x86_64'], appimage: ['x86_64'] }, // no ARM Linux packages in 0.1.5
+      only: { fc44: ['x86_64'], fc45: ['x86_64'], deb: ['x86_64'], appimage: ['x86_64'] }, // no ARM Linux packages in 0.1.6
       build(p, a) {
         if (p === 'deb') {
           const deb = a === 'aarch64' ? 'arm64' : 'amd64';

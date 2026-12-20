@@ -70,17 +70,17 @@
         <li>Want to post? Reply opens the site’s own form in its own window, with the site’s own captcha. CloverEye never touches it.</li>
       </ul>
 
-      <p class="version">Version <strong>0.1.5</strong> · AGPL-3.0</p>
+      <p class="version">Version <strong>0.1.6</strong> · AGPL-3.0</p>
 
       <!-- Each system opens a dialog: a command to paste in a terminal, or the
            file itself, for the chosen architecture. Without JavaScript the
            links go to the release page. -->
       <div class="downloads">
-        <a class="dl-btn recommended" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="linuxDialog" aria-haspopup="dialog" aria-controls="linuxDialog">
+        <a class="dl-btn recommended" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6" data-dialog="linuxDialog" aria-haspopup="dialog" aria-controls="linuxDialog">
           <b><i class="fab fa-linux" aria-hidden="true"></i> Linux</b><span class="fmt">.rpm · .deb · AppImage</span></a>
-        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="windowsDialog" aria-haspopup="dialog" aria-controls="windowsDialog">
+        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6" data-dialog="windowsDialog" aria-haspopup="dialog" aria-controls="windowsDialog">
           <b><i class="fab fa-windows" aria-hidden="true"></i> Windows</b><span class="fmt">10 · 11 · x64 · ARM64</span></a>
-        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5" data-dialog="macDialog" aria-haspopup="dialog" aria-controls="macDialog">
+        <a class="dl-btn" href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6" data-dialog="macDialog" aria-haspopup="dialog" aria-controls="macDialog">
           <b><i class="fab fa-apple" aria-hidden="true"></i> macOS</b><span class="fmt">Apple silicon · Intel</span></a>
         <a class="dl-btn" href="ui/">
           <b>▶ Try it here</b><span class="fmt">in your browser · sample data</span></a>
@@ -168,11 +168,11 @@
       <p class="dl-step" id="linuxDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="linuxDialogA" data-var="arch"><button type="button" role="radio" data-val="x86_64" aria-checked="true">x86_64</button><button type="button" role="radio" data-val="aarch64" aria-checked="false">ARM (aarch64)</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="linuxDialogCmd" data-cmd>sudo dnf install https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/clovereye-0.1.5-1.fc44.x86_64.rpm</span></code></div><button type="button" class="copy-btn term-copy" data-copy="linuxDialogCmd" aria-label="Copy the commands">Copy</button></div>
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="linuxDialogCmd" data-cmd>sudo dnf install https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/clovereye-0.1.6-1.fc44.x86_64.rpm</span></code></div><button type="button" class="copy-btn term-copy" data-copy="linuxDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/clovereye-0.1.5-1.fc44.x86_64.rpm"><b>Download the .rpm</b><span class="fmt">clovereye-0.1.5-1.fc44.x86_64.rpm · Fedora 44 · x86_64</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/clovereye-0.1.6-1.fc44.x86_64.rpm"><b>Download the .rpm</b><span class="fmt">clovereye-0.1.6-1.fc44.x86_64.rpm · Fedora 44 · x86_64</span></a></div>
       <p class="small" data-note>dnf downloads it from the release and installs what it needs. For Clip (coming), add Fedora’s ffmpeg-free or RPM Fusion’s ffmpeg.</p>
-      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6">release page</a>.</p>
     </div>
   </dialog>
 
@@ -187,12 +187,12 @@
       <p class="dl-step" id="windowsDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="windowsDialogA" data-var="arch"><button type="button" role="radio" data-val="x64" aria-checked="true">x64</button><button type="button" role="radio" data-val="arm64" aria-checked="false">ARM64</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="windowsDialogCmd" data-cmd>curl.exe -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-x64-setup.exe
-.\CloverEye-0.1.5-x64-setup.exe</span></code></div><button type="button" class="copy-btn term-copy" data-copy="windowsDialogCmd" aria-label="Copy the commands">Copy</button></div>
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="windowsDialogCmd" data-cmd>curl.exe -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/CloverEye-0.1.6-x64-setup.exe
+.\CloverEye-0.1.6-x64-setup.exe</span></code></div><button type="button" class="copy-btn term-copy" data-copy="windowsDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-x64-setup.exe"><b>Download the installer</b><span class="fmt">CloverEye-0.1.5-x64-setup.exe · Windows 10 · 11 · x64</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/CloverEye-0.1.6-x64-setup.exe"><b>Download the installer</b><span class="fmt">CloverEye-0.1.6-x64-setup.exe · Windows 10 · 11 · x64</span></a></div>
       <p class="small" data-note>Adds WebView2 if the PC lacks it. Not sure which? Settings → System → About → System type says x64 or ARM-based.</p>
-      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6">release page</a>.</p>
     </div>
   </dialog>
 
@@ -207,17 +207,17 @@
       <p class="dl-step" id="macDialogA"><span>2</span> Architecture</p>
       <div class="seg" role="radiogroup" aria-labelledby="macDialogA" data-var="arch"><button type="button" role="radio" data-val="aarch64" aria-checked="true">Apple silicon</button><button type="button" role="radio" data-val="x86_64" aria-checked="false">Intel</button></div>
       <p class="dl-step"><span>3</span> In a terminal</p>
-      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="macDialogCmd" data-cmd>curl -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-aarch64.dmg
-hdiutil attach -nobrowse -mountpoint /tmp/clovereye CloverEye-0.1.5-aarch64.dmg
+      <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="macDialogCmd" data-cmd>curl -LO https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/CloverEye-0.1.6-aarch64.dmg
+hdiutil attach -nobrowse -mountpoint /tmp/clovereye CloverEye-0.1.6-aarch64.dmg
 cp -R /tmp/clovereye/CloverEye.app /Applications/
 hdiutil detach /tmp/clovereye
 xattr -dr com.apple.quarantine /Applications/CloverEye.app</span></code></div><button type="button" class="copy-btn term-copy" data-copy="macDialogCmd" aria-label="Copy the commands">Copy</button></div>
       <p class="dl-step"><span>4</span> Or the package</p>
-      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.5/CloverEye-0.1.5-aarch64.dmg"><b>Download the .dmg</b><span class="fmt">CloverEye-0.1.5-aarch64.dmg · Apple silicon · open it, drag CloverEye to Applications</span></a></div>
+      <div class="picks"><a class="pick" data-file href="https://github.com/MiguelCarino/CloverEye/releases/download/v0.1.6/CloverEye-0.1.6-aarch64.dmg"><b>Download the .dmg</b><span class="fmt">CloverEye-0.1.6-aarch64.dmg · Apple silicon · open it, drag CloverEye to Applications</span></a></div>
       <p class="small" data-note>Not sure which? Apple menu → About This Mac: “Chip: Apple M…” is Apple silicon, “Processor: Intel” is Intel.</p>
       <p class="small">CloverEye is not notarised by Apple yet, so macOS blocks it the first time. After dragging it to Applications, run once:</p>
       <div class="terminal-wrapper"><div class="terminal"><code><span class="prompt">$</span> <span class="cmd" id="xattrCmd">xattr -dr com.apple.quarantine /Applications/CloverEye.app</span></code></div><button type="button" class="copy-btn term-copy" data-copy="xattrCmd" aria-label="Copy the xattr command">Copy</button></div>
-      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.5">release page</a>.</p>
+      <p class="small">Check downloads against the <code>SHA256SUMS-*.sig</code> lists on the <a href="https://github.com/MiguelCarino/CloverEye/releases/tag/v0.1.6">release page</a>.</p>
     </div>
   </dialog>
 
