@@ -59,6 +59,8 @@ on:
       tag:
         description: 'Existing tag to rebuild into its release (v0.1.6); empty: a testing build of main'
         required: false
+        # Forgejo 15 draws no box for an input without a type, and drops its value
+        type: string
         default: ''
 
 concurrency:
