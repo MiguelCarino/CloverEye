@@ -1343,5 +1343,14 @@
  "Unofficial.": "非公式。",
  "next": "次へ",
  "move": "移動",
- "skip": "スキップ"
+ "skip": "スキップ",
+ "Every file is off: the slideshow stopped.": "すべてのファイルがオフです。スライドショーを停止しました。",
+ "Every file is off: turn one on in the strip to play the slideshow.": "すべてのファイルがオフです。スライドショーを再生するには、一覧でいずれかをオンにしてください。",
+ "Fewer seconds per file (−)": "1ファイルあたりの秒数を減らす (−)",
+ "In the slideshow (X)": "スライドショーに含める (X)",
+ "More seconds per file (+)": "1ファイルあたりの秒数を増やす (+)",
+ "Pause the slideshow (Space)": "スライドショーを一時停止 (Space)",
+ "Play the slideshow (Space)": "スライドショーを再生 (Space)",
+ "Seconds per file": "1ファイルあたりの秒数",
+ "Seconds per file (− and +)": "1ファイルあたりの秒数 (− と +)"
 }

@@ -17,6 +17,7 @@ test('defaults: local time, spoilers hidden, files shown, nothing expanded, gall
     hideImages: false,
     autoExpand: false,
     galleryPreload: true,
+    gallerySeconds: 5,
     anonymize: false,
     threadLayout: 'list',
   });
@@ -28,10 +29,10 @@ test('normalizeDisplay keeps good values and repairs the rest', () => {
   assert.deepEqual(D.normalizeDisplay(undefined), D.displayDefaults());
   assert.deepEqual(D.normalizeDisplay([]), D.displayDefaults());
   assert.deepEqual(D.normalizeDisplay('relative'), D.displayDefaults());
-  const all = { time: 'relative', revealSpoilers: true, hideImages: true, autoExpand: true, galleryPreload: false, anonymize: true, threadLayout: 'columns' };
+  const all = { time: 'relative', revealSpoilers: true, hideImages: true, autoExpand: true, galleryPreload: false, gallerySeconds: 10, anonymize: true, threadLayout: 'columns' };
   assert.deepEqual(D.normalizeDisplay(all), all);
   assert.deepEqual(D.normalizeDisplay({ ...all, junk: 1 }), all, 'unknown keys dropped');
-  assert.deepEqual(D.normalizeDisplay({ time: 'utc', revealSpoilers: 'yes', hideImages: 1, autoExpand: null, galleryPreload: 'no', anonymize: 0, threadLayout: 'rows' }), D.displayDefaults());
+  assert.deepEqual(D.normalizeDisplay({ time: 'utc', revealSpoilers: 'yes', hideImages: 1, autoExpand: null, galleryPreload: 'no', gallerySeconds: '10', anonymize: 0, threadLayout: 'rows' }), D.displayDefaults());
   assert.equal(D.normalizeDisplay({ time: 'board' }).time, 'board');
 });
 

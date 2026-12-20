@@ -1343,5 +1343,14 @@
  "Unofficial.": "Não oficial.",
  "next": "próximo",
  "move": "mover",
- "skip": "pular"
+ "skip": "pular",
+ "Every file is off: the slideshow stopped.": "Todos os arquivos estão desativados: a apresentação parou.",
+ "Every file is off: turn one on in the strip to play the slideshow.": "Todos os arquivos estão desativados: ative um na faixa para reproduzir a apresentação.",
+ "Fewer seconds per file (−)": "Menos segundos por arquivo (−)",
+ "In the slideshow (X)": "Na apresentação (X)",
+ "More seconds per file (+)": "Mais segundos por arquivo (+)",
+ "Pause the slideshow (Space)": "Pausar a apresentação (Espaço)",
+ "Play the slideshow (Space)": "Reproduzir a apresentação (Espaço)",
+ "Seconds per file": "Segundos por arquivo",
+ "Seconds per file (− and +)": "Segundos por arquivo (− e +)"
 }

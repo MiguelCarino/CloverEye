@@ -532,10 +532,10 @@ test('fitSettings drops the oldest read marks, then hidden posts, then (You)s', 
 });
 
 test('display switches (Settings → Posts): defaults, kept when read, junk falls back', () => {
-  const d = { time: 'local', revealSpoilers: false, hideImages: false, autoExpand: false, galleryPreload: true, anonymize: false, threadLayout: 'list' };
+  const d = { time: 'local', revealSpoilers: false, hideImages: false, autoExpand: false, galleryPreload: true, gallerySeconds: 5, anonymize: false, threadLayout: 'list' };
   assert.deepEqual(M.defaults().display, d);
   assert.deepEqual(M.normalizeSettings({}).display, d);
-  const all = { time: 'relative', revealSpoilers: true, hideImages: true, autoExpand: true, galleryPreload: false, anonymize: true, threadLayout: 'columns' };
+  const all = { time: 'relative', revealSpoilers: true, hideImages: true, autoExpand: true, galleryPreload: false, gallerySeconds: 10, anonymize: true, threadLayout: 'columns' };
   assert.deepEqual(M.normalizeSettings({ display: all }).display, all);
   assert.deepEqual(M.normalizeSettings({ display: { time: 'board', anonymize: 'yes', junk: 1 } }).display, { ...d, time: 'board' });
   assert.deepEqual(M.normalizeSettings({ display: 'work' }).display, d);

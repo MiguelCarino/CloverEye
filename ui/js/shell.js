@@ -2347,6 +2347,8 @@ export function openShell({
             }
           : (it) => bridge.saveMedia(it.full, it.name, settings.files?.downloadDir || ''),
       preload: settings.display?.galleryPreload !== false,
+      seconds: settings.display?.gallerySeconds,
+      onSeconds: (n) => save({ ...settings, display: { ...settings.display, gallerySeconds: n } }, { op: ['gallery-seconds', (s) => ({ ...s, display: { ...s.display, gallerySeconds: n } })] }),
       onOpenLink: (url) => openLink(url),
       onClose: (no) => {
         log.info('gallery', 'gallery.closed', { board: v.board, thread: v.no, open_s: Math.round((performance.now() - opened) / 1000) });

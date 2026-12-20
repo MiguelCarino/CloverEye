@@ -68,6 +68,10 @@ Files, so Clip code moves between them freely (§11, D2).
 - **Media**: hover preview, inline WebM/MP4 with sound control, **gallery
   mode** (every file in the thread, arrow keys), download one / download all
   (original filenames, throttled to the 1 req/s limit).
+- **Gallery slideshow** (owner request, 20 December 2026): Play/Pause in the
+  gallery's bar (Space or P), paused whenever the gallery opens; − and +
+  set the seconds per file (1–60, 5 by default, kept in Settings). Every
+  file is in it until its thumbnail's corner toggle (or X) leaves it out.
 - **Keyboard**: j/k posts, n/p threads, g gallery, r reply, w watch, all
   listed in one help panel.
 

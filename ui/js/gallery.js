@@ -1,8 +1,11 @@
 // The thread gallery (G): every file of a thread, one at a time, as large
 // as the window allows. Arrow keys, J/K, Home/End and the mouse wheel move;
-// D saves; Esc or G closes. Lives outside the shell's redraws.
+// D saves; Esc or G closes. The slideshow (paused whenever the gallery
+// opens): Space or P plays and pauses it, − and + change the seconds per
+// file, X (or a thumbnail's corner toggle) leaves a file out or puts it
+// back. Lives outside the shell's redraws.
 
-import { step, saveName, pictureShown, currentView, preloadable } from './gallery-model.js';
+import { step, saveName, pictureShown, currentView, preloadable, slideSeconds, stepSeconds, slideMs, nextSlide, slideCount } from './gallery-model.js';
 import { preloadIndices } from './display-model.js';
 import { autoplay, h, icon, toast } from './dom.js';
 import { formatBytes } from './render.js';
@@ -21,8 +24,10 @@ const WHEEL_GAP_MS = 180;
  * @param {boolean} [o.preload]   load the next and previous images ahead (Settings → Posts)
  * @param {(no: number) => void} [o.onClose]     the post shown last
  * @param {(url: string) => void} [o.onOpenLink] opens a file in the browser (a video that can't play here)
+ * @param {number} [o.seconds]    seconds per file in the slideshow (Settings' display.gallerySeconds)
+ * @param {(seconds: number) => void} [o.onSeconds] keeps a new seconds-per-file
  */
-export function openGallery({ items, start = 0, title = '', onSave, preload = true, onClose = () => {}, onOpenLink = null }) {
+export function openGallery({ items, start = 0, title = '', onSave, preload = true, onClose = () => {}, onOpenLink = null, seconds: startSeconds = 5, onSeconds = () => {} }) {
   if (!items.length) {
     toast('This thread has no files.');
     return null;
@@ -54,6 +59,25 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
   );
   let saving = false;
   let saveReset = 0;
+
+  // The slideshow: paused on opening; every file is in it until its
+  // corner toggle (or X) leaves it out.
+  let playing = false;
+  let seconds = slideSeconds(startSeconds);
+  let slideTimer = 0;
+  let progressAnim = null;
+  const skipped = new Set();
+  const playIcon = h('span', { class: 'gallery__play-icon', 'aria-hidden': 'true' }, icon('play'), icon('pause'));
+  const playBtn = h('button', { type: 'button', class: 'icon-btn gallery__play', 'data-key': 'gallery-play', 'aria-pressed': 'false', 'aria-label': 'Play the slideshow (Space)', onclick: () => setPlaying(!playing) }, playIcon);
+  const secsValue = h('span', { class: 'gallery__secs-value', 'aria-live': 'polite', translate: 'no' });
+  const secsGroup = h(
+    'div',
+    { class: 'gallery__secs', role: 'group', 'aria-label': 'Seconds per file', title: 'Seconds per file (− and +)' },
+    h('button', { type: 'button', class: 'icon-btn', 'data-key': 'gallery-slower', 'aria-label': 'Fewer seconds per file (−)', onclick: () => changeSeconds(-1) }, icon('minus')),
+    secsValue,
+    h('button', { type: 'button', class: 'icon-btn', 'data-key': 'gallery-faster', 'aria-label': 'More seconds per file (+)', onclick: () => changeSeconds(1) }, icon('plus')),
+  );
+  const progress = h('span', { class: 'gallery__progress', 'aria-hidden': 'true' });
   const root = h(
     'div',
     { class: 'gallery', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Gallery: ${title}`, 'data-key': 'gallery', tabindex: '-1' },
@@ -63,10 +87,17 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
       counter,
       name,
       h('span', { class: 'gallery__spacer' }),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous file (←)', 'data-key': 'gallery-prev', onclick: () => go(-1) }, icon('arrowLeft')),
-      h('button', { type: 'button', class: 'icon-btn gallery__next', 'aria-label': 'Next file (→)', 'data-key': 'gallery-next', onclick: () => go(1) }, icon('arrowLeft')),
-      saveBtn,
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close the gallery (Esc)', 'data-key': 'gallery-close', onclick: () => close() }, icon('x')),
+      h(
+        'div',
+        { class: 'gallery__controls' },
+        playBtn,
+        secsGroup,
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous file (←)', 'data-key': 'gallery-prev', onclick: () => go(-1) }, icon('arrowLeft')),
+        h('button', { type: 'button', class: 'icon-btn gallery__next', 'aria-label': 'Next file (→)', 'data-key': 'gallery-next', onclick: () => go(1) }, icon('arrowLeft')),
+        saveBtn,
+      ),
+      h('button', { type: 'button', class: 'icon-btn gallery__close', 'aria-label': 'Close the gallery (Esc)', 'data-key': 'gallery-close', onclick: () => close() }, icon('x')),
+      progress,
     ),
     stage,
     strip,
@@ -84,13 +115,24 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
     pictureShown(it, i, revealed, opened) && it.thumb
       ? h('img', { src: it.thumb, alt: '', loading: 'lazy', decoding: 'async' })
       : h('span', { class: 'gallery__face', text: currentView(it, i, revealed, opened) === 'spoiler' ? 'Spoiler' : it.ext });
+  // each thumbnail with its slideshow toggle in the corner (a sibling: a
+  // button can't hold another)
   items.forEach((it, i) =>
     strip.append(
       h(
-        'button',
-        { type: 'button', class: 'gallery__thumb', role: 'option', 'aria-label': it.name, 'data-index': String(i), onclick: () => show(i) },
-        face(it, i),
-        it.video ? h('span', { class: 'gallery__badge', 'aria-hidden': 'true', text: '▶' }) : null,
+        'div',
+        { class: 'gallery__cell', role: 'none' },
+        h(
+          'button',
+          { type: 'button', class: 'gallery__thumb', role: 'option', 'aria-label': it.name, 'data-index': String(i), onclick: () => show(i) },
+          face(it, i),
+          it.video ? h('span', { class: 'gallery__badge', 'aria-hidden': 'true', text: '▶' }) : null,
+        ),
+        h(
+          'button',
+          { type: 'button', class: 'gallery__pick', 'data-key': 'gallery-pick', 'data-pick': String(i), 'aria-pressed': 'true', 'aria-label': 'In the slideshow (X)', title: 'In the slideshow (X)', onclick: () => togglePick(i) },
+          icon('check'),
+        ),
       ),
     ),
   );
@@ -141,7 +183,7 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
     // Stats → You counts files viewed (stats.js; nothing while that is off)
     if (!hidden) document.dispatchEvent(new CustomEvent('clovereye:file-view', { detail: { how: 'gallery' } }));
     name.textContent = `${it.name}${it.w && it.h ? ` · ${it.w}×${it.h}` : ''}${it.size ? ` · ${formatBytes(it.size)}` : ''}`;
-    for (const t of strip.children) {
+    for (const t of strip.querySelectorAll('.gallery__thumb')) {
       const on = Number(t.dataset.index) === index;
       t.setAttribute('aria-selected', String(on));
       if (on) t.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -157,10 +199,81 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
         pre.src = items[i].full;
         return pre;
       });
+    schedule();
   }
 
   function go(delta) {
     show(step(index, delta, items.length));
+  }
+
+  // ------------------------------------------------------------ slideshow
+
+  /** A file the slideshow may move to: left on, and one that shows once
+   *  moved to (a spoiler not revealed waits for Show this file). */
+  const playable = (i) => preloadable(items[i], i, revealed);
+  const inShow = (i) => !skipped.has(i) && playable(i);
+
+  /** The timer for the file shown now (a video stays until it has played
+   *  through once, when it is longer), and the bar filling under the bar. */
+  function schedule() {
+    clearTimeout(slideTimer);
+    progressAnim?.cancel();
+    progressAnim = null;
+    if (!playing) return;
+    const v = stage.querySelector('video');
+    if (v && !Number.isFinite(v.duration)) {
+      // its length is not known yet: start again once it is
+      v.addEventListener('loadedmetadata', () => v.isConnected && playing && schedule(), { once: true });
+    }
+    const ms = slideMs(seconds, v && Number.isFinite(v.duration) ? v.duration : 0);
+    slideTimer = setTimeout(advance, ms);
+    if (progress.animate) progressAnim = progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+  }
+
+  function advance() {
+    const n = nextSlide(index, items.length, skipped, playable);
+    if (n === -1) {
+      // only the file shown (or none) is left on
+      if (!inShow(index)) setPlaying(false, 'Every file is off: the slideshow stopped.');
+      else schedule();
+      return;
+    }
+    show(n);
+  }
+
+  function setPlaying(on, why = '') {
+    if (on && !slideCount(items.length, skipped, playable)) {
+      toast('Every file is off: turn one on in the strip to play the slideshow.');
+      return;
+    }
+    playing = on;
+    root.dataset.playing = String(on);
+    playBtn.setAttribute('aria-pressed', String(on));
+    playBtn.setAttribute('aria-label', on ? 'Pause the slideshow (Space)' : 'Play the slideshow (Space)');
+    log.info('gallery', on ? 'gallery.slideshow.played' : 'gallery.slideshow.paused', { files: slideCount(items.length, skipped, playable), of: items.length, seconds });
+    if (why) toast(why);
+    // playing from a file that is off starts on the next one that is on
+    if (on && !inShow(index)) show(nextSlide(index, items.length, skipped, playable));
+    else schedule();
+  }
+
+  function changeSeconds(delta) {
+    const next = stepSeconds(seconds, delta);
+    if (next === seconds) return;
+    seconds = next;
+    secsValue.textContent = `${seconds} s`;
+    onSeconds(seconds);
+    schedule(); // the file shown now starts its new time
+  }
+
+  function togglePick(i) {
+    if (skipped.has(i)) skipped.delete(i);
+    else skipped.add(i);
+    const off = skipped.has(i);
+    strip.querySelector(`[data-pick="${i}"]`)?.setAttribute('aria-pressed', String(!off));
+    const t = strip.querySelector(`.gallery__thumb[data-index="${i}"]`);
+    if (t) t.dataset.skipped = String(off);
+    if (playing && !slideCount(items.length, skipped, playable)) setPlaying(false, 'Every file is off: the slideshow stopped.');
   }
 
   // The save button shows the download: an arrow dropping into the tray and
@@ -244,6 +357,10 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
     else if (k === 'Home') show(0);
     else if (k === 'End') show(items.length - 1);
     else if (k === 'd' || k === 'D') save();
+    else if (k === ' ' || k === 'p' || k === 'P') setPlaying(!playing);
+    else if (k === 'x' || k === 'X') togglePick(index);
+    else if (k === '-' || k === '_') changeSeconds(-1);
+    else if (k === '+' || k === '=') changeSeconds(1);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -260,6 +377,10 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
 
   function close() {
     clearTimeout(saveReset);
+    clearTimeout(slideTimer);
+    progressAnim?.cancel();
+    if (playing) log.info('gallery', 'gallery.slideshow.paused', { files: slideCount(items.length, skipped, playable), of: items.length, seconds });
+    playing = false;
     for (const img of preloaded) img.removeAttribute('src');
     preloaded = [];
     document.removeEventListener('keydown', onKey, true);
@@ -277,6 +398,8 @@ export function openGallery({ items, start = 0, title = '', onSave, preload = tr
   for (const el of behind) el.inert = true;
   document.body.append(root);
   saveState('idle', 'Save (D)');
+  secsValue.textContent = `${seconds} s`;
+  root.dataset.playing = 'false';
   show(index);
   root.focus();
   return { close, show, index: () => index };

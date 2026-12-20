@@ -1343,5 +1343,14 @@
  "Unofficial.": "Неофициально.",
  "next": "далее",
  "move": "переход",
- "skip": "пропустить"
+ "skip": "пропустить",
+ "Every file is off: the slideshow stopped.": "Все файлы выключены: слайд-шоу остановлено.",
+ "Every file is off: turn one on in the strip to play the slideshow.": "Все файлы выключены: включите хотя бы один в ленте, чтобы запустить слайд-шоу.",
+ "Fewer seconds per file (−)": "Меньше секунд на файл (−)",
+ "In the slideshow (X)": "В слайд-шоу (X)",
+ "More seconds per file (+)": "Больше секунд на файл (+)",
+ "Pause the slideshow (Space)": "Приостановить слайд-шоу (Пробел)",
+ "Play the slideshow (Space)": "Запустить слайд-шоу (Пробел)",
+ "Seconds per file": "Секунд на файл",
+ "Seconds per file (− and +)": "Секунд на файл (− и +)"
 }

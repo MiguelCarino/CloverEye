@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { galleryItems, pictureShown, currentView, preloadable, saveName } from '../ui/js/gallery-model.js';
+import * as G from '../ui/js/gallery-model.js';
 import { displayDefaults } from '../ui/js/display-model.js';
 import { postFileName } from '../ui/js/render.js';
 
@@ -99,4 +100,32 @@ test('saveName cuts the stem by code points and keeps the extension', () => {
   assert.equal(saveName({ name: 'a.b.gif' }), 'a.b.gif');
   assert.equal(saveName({ name: '', ext: '.jpg' }), 'file.jpg');
   assert.equal(saveName({}), 'file');
+});
+
+test('slideshow seconds: stored values snap to the steps, − and + stay in range', () => {
+  assert.equal(G.slideSeconds(undefined), 5);
+  assert.equal(G.slideSeconds('10'), 5); // only numbers are kept
+  assert.equal(G.slideSeconds(-3), 5);
+  assert.equal(G.slideSeconds(7), 6); // the nearest step (6 and 8 tie: the first)
+  assert.equal(G.slideSeconds(1000), 60);
+  assert.equal(G.stepSeconds(5, 1), 6);
+  assert.equal(G.stepSeconds(5, -1), 4);
+  assert.equal(G.stepSeconds(1, -1), 1);
+  assert.equal(G.stepSeconds(60, 1), 60);
+  assert.equal(G.slideMs(5), 5000);
+  assert.equal(G.slideMs(5, 12.4), 12400); // a longer video plays through once
+  assert.equal(G.slideMs(5, 2), 5000);
+  assert.equal(G.slideMs(5, Number.NaN), 5000);
+});
+
+test('slideshow: the next file skips the ones left out and spoilers not revealed', () => {
+  assert.equal(G.nextSlide(0, 4), 1);
+  assert.equal(G.nextSlide(3, 4), 0); // wraps round
+  assert.equal(G.nextSlide(0, 4, new Set([1, 2])), 3);
+  assert.equal(G.nextSlide(0, 4, new Set(), (i) => i !== 1), 2);
+  assert.equal(G.nextSlide(0, 4, new Set([1, 2, 3])), -1); // only the one shown
+  assert.equal(G.nextSlide(0, 1), -1);
+  assert.equal(G.slideCount(4, new Set([1])), 3);
+  assert.equal(G.slideCount(4, new Set([0, 1, 2, 3])), 0);
+  assert.equal(G.slideCount(4, new Set([0]), (i) => i < 2), 1);
 });

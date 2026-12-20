@@ -1,6 +1,8 @@
 // The thread gallery (G): every file in a thread, in post order. No DOM.
 
-import { fileView } from './display-model.js';
+import { fileView, SLIDE_SECONDS, slideSeconds } from './display-model.js';
+
+export { SLIDE_SECONDS, slideSeconds };
 import { postFileName } from './render.js';
 
 const VIDEO = /^\.(webm|mp4)$/i;
@@ -96,4 +98,39 @@ export function saveName(item, suffix = '') {
   const room = Math.max(1, SAVE_MAX - Array.from(tail).length);
   const stem = Array.from(parts.stem.replace(UNSAFE, '_')).slice(0, room).join('');
   return `${stem || 'file'}${tail}`;
+}
+
+// ------------------------------------------------------------ slideshow
+
+/** The step after (`delta` 1) or before (-1) `seconds`, kept in range. */
+export function stepSeconds(seconds, delta) {
+  const i = SLIDE_SECONDS.indexOf(slideSeconds(seconds));
+  return SLIDE_SECONDS[Math.max(0, Math.min(SLIDE_SECONDS.length - 1, i + Math.sign(delta)))];
+}
+
+/** How long the slideshow stays on a file: `seconds`, or a video's whole
+ *  length when that is longer (so a clip plays through once). */
+export function slideMs(seconds, videoSeconds = 0) {
+  const v = Number.isFinite(videoSeconds) && videoSeconds > 0 ? videoSeconds : 0;
+  return Math.round(Math.max(slideSeconds(seconds), v) * 1000);
+}
+
+/** The next index the slideshow moves to after `index` (wrapping round):
+ *  one the person left on (`skipped` holds the ones turned off) and
+ *  `playable(i)` allows (a spoiler not revealed is never shown by itself).
+ *  -1 when there is none other than, perhaps, `index` itself, which then
+ *  stays (a slideshow of one file does not move). */
+export function nextSlide(index, length, skipped = new Set(), playable = () => true) {
+  for (let d = 1; d < length; d++) {
+    const i = (index + d) % length;
+    if (!skipped.has(i) && playable(i)) return i;
+  }
+  return -1;
+}
+
+/** How many files the slideshow shows. */
+export function slideCount(length, skipped = new Set(), playable = () => true) {
+  let n = 0;
+  for (let i = 0; i < length; i++) if (!skipped.has(i) && playable(i)) n++;
+  return n;
 }

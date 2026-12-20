@@ -77,9 +77,10 @@ async function audit(page, label) {
         const db = b.closest(LAYER);
         if (da !== db) continue;
         // A small control placed on purpose on its own card (the All boards star,
-        // the catalog card's watch bell) sits over the card's button by design.
-        const ON_CARD = '.board-card__star, .catalog-card__watch';
-        const CARD = '.board-card__open, .catalog-card';
+        // the catalog card's watch bell, a gallery thumbnail's slideshow toggle)
+        // sits over the card's button by design.
+        const ON_CARD = '.board-card__star, .catalog-card__watch, .gallery__pick';
+        const CARD = '.board-card__open, .catalog-card, .gallery__thumb';
         if (a.parentElement === b.parentElement && ((a.matches(ON_CARD) && b.matches(CARD)) || (b.matches(ON_CARD) && a.matches(CARD)))) continue;
         const ix = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
         const iy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);

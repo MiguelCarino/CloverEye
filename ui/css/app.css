@@ -4289,11 +4289,126 @@ video.post__media {
 }
 
 .gallery__bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   min-width: 0;
+}
+
+.gallery__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+/* the slideshow: Play/Pause, and − 5 s + */
+.gallery__play-icon {
+  display: inline-grid;
+}
+
+.gallery__play-icon .icon {
+  grid-area: 1 / 1;
+}
+
+.gallery__play[aria-pressed='false'] .icon--pause,
+.gallery__play[aria-pressed='true'] .icon:first-child {
+  visibility: hidden;
+}
+
+.gallery__play[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.gallery__bar .gallery__play[aria-pressed='true']:hover {
+  background: var(--accent-hover, var(--accent));
+  color: var(--on-accent);
+}
+
+.gallery__secs {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--radius-sm);
+}
+
+.gallery__secs .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.gallery__secs-value {
+  min-width: 3.2em;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: #e6e6ee;
+}
+
+/* fills along the bar's foot while a file waits its seconds */
+.gallery__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.gallery:not([data-playing='true']) .gallery__progress {
+  visibility: hidden;
+}
+
+/* narrow windows: the controls get their own row under the name */
+@media (max-width: 620px) {
+  .gallery__bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .gallery__spacer {
+    display: none;
+  }
+
+  .gallery__name {
+    flex: 1;
+  }
+
+  .gallery__close {
+    order: 1;
+  }
+
+  .gallery__controls {
+    order: 2;
+    flex-basis: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 400px) {
+  .gallery__controls {
+    gap: var(--space-1);
+  }
+
+  /* Save keeps its words for screen readers, its icon on screen */
+  .gallery .gallery__save {
+    min-width: 0;
+  }
+
+  .gallery .gallery__save-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .gallery__bar .icon-btn {
@@ -4354,8 +4469,14 @@ video.post__media {
   overflow-x: auto;
 }
 
+.gallery__cell {
+  position: relative;
+  flex: none;
+}
+
 .gallery__thumb {
   position: relative;
+  display: block;
   flex: none;
   width: 72px;
   height: 56px;
@@ -4377,6 +4498,48 @@ video.post__media {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* left out of the slideshow: faded and grey (still opens on click) */
+.gallery__thumb[data-skipped='true'] {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+.gallery__thumb[data-skipped='true'][aria-selected='true'] {
+  opacity: 0.6;
+}
+
+/* the slideshow toggle, in the thumbnail's top right corner */
+.gallery__pick {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+
+.gallery__pick[aria-pressed='false'] {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.gallery__pick[aria-pressed='false'] .icon {
+  visibility: hidden;
+}
+
+.gallery__pick:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 1px;
 }
 
 /* a strip thumb with no picture: "Spoiler", or the file's extension in

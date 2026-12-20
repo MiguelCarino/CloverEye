@@ -1,6 +1,6 @@
 // Display switches (Settings → Posts): how post times read, spoilers, work
 // mode (files hidden), images expanded in threads, the gallery's preloading
-// and anonymised names. No DOM, so it runs under `node --test`.
+// and slideshow seconds, and anonymised names. No DOM, so it runs under `node --test`.
 
 import { ago } from './browse-model.js';
 
@@ -10,6 +10,19 @@ export const TIME_MODES = Object.freeze(['local', 'relative', 'board']);
 
 /** A thread's layouts (columns-model.js LAYOUTS). */
 export const THREAD_LAYOUTS = Object.freeze(['list', 'columns']);
+
+/** Seconds a file stays in the gallery's slideshow: the steps its − and +
+ *  move through. */
+export const SLIDE_SECONDS = Object.freeze([1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60]);
+export const SLIDE_DEFAULT = 5;
+
+/** Any stored value as one of SLIDE_SECONDS (the nearest one; the default
+ *  when it is not a positive number). */
+export function slideSeconds(raw) {
+  const n = typeof raw === 'number' ? raw : Number.NaN;
+  if (!Number.isFinite(n) || n <= 0) return SLIDE_DEFAULT;
+  return SLIDE_SECONDS.reduce((best, s) => (Math.abs(s - n) < Math.abs(best - n) ? s : best), SLIDE_SECONDS[0]);
+}
 
 export function displayDefaults() {
   return {
@@ -24,6 +37,9 @@ export function displayDefaults() {
     autoExpand: false,
     /** The gallery starts loading the next and previous images. */
     galleryPreload: true,
+    /** Seconds each file stays in the gallery's slideshow (set from the
+     *  gallery's own − and +). */
+    gallerySeconds: SLIDE_DEFAULT,
     /** Every name and tripcode reads "Anonymous" (IDs and flags stay). */
     anonymize: false,
     /** How threads lay out their posts unless a tab chose (columns-model.js):
@@ -45,6 +61,7 @@ export function normalizeDisplay(raw) {
     hideImages: bool(raw.hideImages, d.hideImages),
     autoExpand: bool(raw.autoExpand, d.autoExpand),
     galleryPreload: bool(raw.galleryPreload, d.galleryPreload),
+    gallerySeconds: slideSeconds(raw.gallerySeconds),
     anonymize: bool(raw.anonymize, d.anonymize),
     threadLayout: THREAD_LAYOUTS.includes(raw.threadLayout) ? raw.threadLayout : d.threadLayout,
   };
