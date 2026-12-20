@@ -6,6 +6,7 @@ import { h, clear, icon, toast, copyText, autoplay } from './dom.js';
 import { applyLook } from './look.js';
 import { parseComment, formatBytes, backlinks, decodeEntities } from './render.js';
 import { themePicker } from './theme-picker.js';
+import { langPicker } from './lang-picker.js';
 import { openMenu } from './post-menu.js';
 import { findLinks, embedFor } from './link-model.js';
 import { tr } from './i18n.js';
@@ -608,7 +609,8 @@ export function startSetup({ bridge, settings, rerun = false, boards = null, onF
               onclick: () => go(i),
             },
             h('span', { class: 'progress__bar' }),
-            h('span', { class: 'progress__label', text: `${i + 1}. ${s.short || s.label}` }),
+            // the number apart, so the step's name is translated
+            h('span', { class: 'progress__label' }, `${i + 1}. `, h('span', { text: s.short || s.label })),
           ),
         ),
       );
@@ -866,6 +868,16 @@ export function startSetup({ bridge, settings, rerun = false, boards = null, onF
           'A desktop client for reading 4chan: boards and threads in a clean layout, a thread watcher, filters, Clip, which fits a video to the board you are posting to, and an optional assistant that runs on your computer.',
           'First-time setup',
         ),
+        // the setup itself is in it at once (the page translates as it shows)
+        langPicker({
+          value: st.draft.lang,
+          id: 'setup-lang',
+          key: 'setup-lang',
+          onChange: (v) => {
+            st.draft.lang = v;
+            applyLook(st.draft);
+          },
+        }),
         h(
           'div',
           { class: 'callout callout--warn' },

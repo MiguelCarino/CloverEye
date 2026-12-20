@@ -272,6 +272,42 @@ export function quoteText(no, selection = '') {
   return out.length ? `${out.join('\n')}\n` : '';
 }
 
+// ------------------------------------------------- drafting (the assistant)
+
+/** The post a drafted reply answers: the last >>N in the comment that is
+ *  a post of this thread (`has(no)`), else the thread's opening post.
+ *  >>>/board/N links elsewhere and are skipped. */
+export function draftTarget(com, thread, has = () => true) {
+  const nos = [...String(com || '').matchAll(/(?<!>)>>(\d+)/g)].map((m) => Number(m[1]));
+  for (let i = nos.length - 1; i >= 0; i--) if (Number.isSafeInteger(nos[i]) && has(nos[i])) return nos[i];
+  return Number(thread) || 0;
+}
+
+/** A comment split for drafting: `quotes`, its lines that start with ">"
+ *  (the >>N and the greentext quoted under it), kept as they are; `notes`,
+ *  everything else, which the model gets as what the reply should say and
+ *  the draft replaces. */
+export function draftParts(com) {
+  const lines = String(com || '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n');
+  const quotes = lines.filter((l) => l.trimStart().startsWith('>'));
+  const notes = lines
+    .filter((l) => !l.trimStart().startsWith('>'))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return { quotes, notes };
+}
+
+/** The comment once a draft is in: its quote lines, then the draft (the
+ *  notes are gone; Ctrl+Z brings them back). */
+export function withDraft(com, draft) {
+  const { quotes } = draftParts(com);
+  const text = String(draft || '').trim();
+  return quotes.length ? `${quotes.join('\n')}\n${text}` : text;
+}
+
 /** The app's own controls inside a post's comment (quoted copies opened
  *  in it, Embed buttons after links, archive links after dead quotes):
  *  never part of what the poster wrote, so never quoted. */

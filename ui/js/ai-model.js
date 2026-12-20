@@ -113,7 +113,8 @@ export function serverPort(servers) {
 export function aiDefaults() {
   // server: the model CloverEye starts llama.cpp's server with (when the
   // assistant is on, at launch), '' when it uses a server of its own
-  return { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '' };
+  // drafts: the reply form's Draft button (opt-in, off until switched on)
+  return { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '', drafts: false };
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -131,12 +132,17 @@ export function normalizeAi(raw) {
     vision: name(raw.vision), // the model that looks at pictures (library tags)
     reach: AI_REACHES.includes(raw.reach) ? raw.reach : d.reach,
     server: serverModel(raw.server) ? raw.server : '',
+    drafts: raw.drafts === true,
   };
 }
 
 /** Whether the assistant can be used now: switched on with a server and a
  *  model chosen. */
 export const aiReady = (ai) => Boolean(ai?.enabled && ai.kind && ai.port && ai.model);
+
+/** Whether the reply form offers Draft: the assistant ready and drafting
+ *  switched on (opt-in, in setup or Settings). */
+export const draftReady = (ai) => aiReady(ai) && ai.drafts === true;
 
 /**
  * What setup recommends, from the computer's specs and the servers found

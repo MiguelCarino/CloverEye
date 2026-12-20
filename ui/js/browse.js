@@ -126,7 +126,8 @@ function cloverButton(key, run, label, onRefresh, { loading = false, gone = fals
     'button',
     {
       type: 'button',
-      class: `btn${state ? ` ${state}` : ''}`,
+      // in the theme's accent: the button used most stands out
+      class: `btn btn--primary${state ? ` ${state}` : ''}`,
       'data-key': key,
       'data-clover': run,
       'aria-busy': state === 'clover-anim' ? 'true' : null,

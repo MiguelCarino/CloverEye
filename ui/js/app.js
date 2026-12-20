@@ -40,7 +40,9 @@ const titleEl = document.getElementById('titlebarTitle');
 // "Setup · Look"...) are translated, here, and the page translator keeps out.
 titleEl.setAttribute('translate', 'no');
 // `unread`: the focused thread's unread posts, put in front: "(3) /g/ · …".
+let lastTitle = ['', 0];
 const setTitle = (t, unread = 0) => {
+  lastTitle = [t, unread];
   const shown = titleWithCount(t ? tr(t) : t, unread);
   titleEl.textContent = shown;
   const full = shown ? `${shown} · CloverEye` : 'CloverEye';
@@ -48,6 +50,9 @@ const setTitle = (t, unread = 0) => {
   document.title = full;
   bridge.window.setTitle?.(full);
 };
+
+// a language picked now (Settings, setup): the title in it too
+document.addEventListener('ce-lang', () => setTitle(...lastTitle));
 
 function wireWindowControls() {
   const box = document.getElementById('windowControls');

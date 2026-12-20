@@ -1,4 +1,4 @@
-// Settings, inside the shell. Look (theme, density, text size), Content
+// Settings, inside the shell. Language, Look (theme, density, text size), Content
 // (NSFW boards, which setup never asks about) and Filters (filters-view.js)
 // save as soon as they change.
 
@@ -7,7 +7,8 @@ import { h, icon, toast, copyText } from './dom.js';
 import { applyLook } from './look.js';
 import { askAdult } from './setup.js';
 import { themePicker } from './theme-picker.js';
-import { LANGS, t } from './i18n.js';
+import { t } from './i18n.js';
+import { langPicker } from './lang-picker.js';
 import { VERSION } from './version.js';
 import { filtersSection } from './filters-view.js';
 import { SAUCE_ENGINES } from './sauce-model.js';
@@ -21,6 +22,7 @@ import { errorKind } from './log-model.js';
 // Settings' sections by heading id, for the section list beside them. The
 // English names are the translation keys (the headings use the same).
 const SECTION_NAMES = {
+  'set-language': 'Language',
   'set-look': 'Look',
   'set-posts': 'Posts',
   'set-reply': 'Replying',
@@ -176,25 +178,14 @@ function settingsContent({ settings, boards, onChange, onRunSetup, onDeleteMySta
     { class: 'settings' },
     h(
       'section',
+      { class: 'settings__section', 'aria-labelledby': 'set-language' },
+      h('h2', { class: 'settings__heading', id: 'set-language', text: 'Language' }),
+      langPicker({ value: s.lang, onChange: (v) => look((n) => (n.lang = v)) }),
+    ),
+    h(
+      'section',
       { class: 'settings__section', 'aria-labelledby': 'set-look' },
       h('h2', { class: 'settings__heading', id: 'set-look', text: 'Look' }),
-      h(
-        'div',
-        { class: 'field' },
-        h('label', { class: 'field__label', for: 'set-lang', text: 'Language' }),
-        h(
-          'select',
-          {
-            id: 'set-lang',
-            class: 'input input--short',
-            'data-key': 'set-lang',
-            onchange: (e) => look((n) => (n.lang = e.target.value)),
-          },
-          h('option', { value: 'system', selected: s.lang === 'system', text: 'Same as the system' }),
-          // each language in its own name: never translated
-          LANGS.map((l) => h('option', { value: l.code, selected: s.lang === l.code, translate: 'no', text: l.name })),
-        ),
-      ),
       themePicker({ value: s.theme, onChange: (v) => look((n) => (n.theme = v)) }),
       segmented(
         'density',

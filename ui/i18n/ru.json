@@ -1329,5 +1329,19 @@
  "llama.cpp’s server (llama-server) is not installed on this computer.": "Сервер llama.cpp (llama-server) не установлен на этом компьютере.",
  "llama.cpp’s server stopped ({0})": "Сервер llama.cpp остановился ({0})",
  "{0} GB download · about {1} GB of memory": "Загрузка {0} ГБ · около {1} ГБ памяти",
- "The model server is running ({0})": "Сервер моделей работает ({0})"
+ "The model server is running ({0})": "Сервер моделей работает ({0})",
+ "Adds Draft to the reply form: the assistant writes a reply to the post you quote (or the opening post) into the comment box. Nothing is posted: you read it, change it and post it yourself.": "Добавляет «Черновик» в форму ответа: ассистент пишет ответ на цитируемый пост (или на первый пост) в поле комментария. Ничего не отправляется: вы читаете его, правите и отправляете сами.",
+ "Draft a reply with the assistant": "Написать черновик ответа с ассистентом",
+ "Draft a reply with the assistant: to the post you quote last, or the opening post. What else you wrote is used as notes.": "Написать черновик ответа с ассистентом: на последний цитируемый пост или на первый пост. Остальное, что вы написали, используется как заметки.",
+ "Draft replies": "Черновики ответов",
+ "Drafting a reply to >>{0}…": "Пишется черновик ответа на >>{0}…",
+ "Green": "Зелёная",
+ "Menus, buttons and messages, dates and times, and the assistant’s answers. Posts, names and titles from the site stay as they were written.": "Меню, кнопки и сообщения, даты и время, ответы ассистента. Посты, имена и заголовки с сайта остаются такими, как их написали.",
+ "That post is not loaded here (or it is hidden), so there is nothing to reply to.": "Этот пост здесь не загружен (или скрыт), так что отвечать не на что.",
+ "The assistant did not answer.": "Ассистент не ответил.",
+ "The assistant wrote nothing. Try again, or with another model.": "Ассистент ничего не написал. Попробуйте ещё раз или с другой моделью.",
+ "Unofficial.": "Неофициально.",
+ "next": "далее",
+ "move": "переход",
+ "skip": "пропустить"
 }

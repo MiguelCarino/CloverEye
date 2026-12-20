@@ -13,10 +13,10 @@ import { normalizeSettings, defaults } from '../ui/js/setup-model.js';
 const post = (no, com, extra = {}) => ({ no, com, time: 1_794_000_000 + no, ...extra });
 
 test('settings: off by default, kept only when sound', () => {
-  assert.deepEqual(A.aiDefaults(), { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '' });
+  assert.deepEqual(A.aiDefaults(), { enabled: false, kind: '', port: 0, model: '', vision: '', reach: 'normal', server: '', drafts: false });
   assert.deepEqual(defaults().ai, A.aiDefaults());
   const ok = { enabled: true, kind: 'ollama', port: 11434, model: ' llama3.1:8b ', vision: 'llava:7b', reach: 'long' };
-  assert.deepEqual(A.normalizeAi(ok), { enabled: true, kind: 'ollama', port: 11434, model: 'llama3.1:8b', vision: 'llava:7b', reach: 'long', server: '' });
+  assert.deepEqual(A.normalizeAi(ok), { enabled: true, kind: 'ollama', port: 11434, model: 'llama3.1:8b', vision: 'llava:7b', reach: 'long', server: '', drafts: false });
   // the model CloverEye starts its server with: only one it knows
   assert.equal(A.normalizeAi({ ...ok, server: 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M' }).server, 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M');
   assert.equal(A.normalizeAi({ ...ok, server: 'evil/model' }).server, '');

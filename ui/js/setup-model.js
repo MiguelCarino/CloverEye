@@ -36,7 +36,8 @@ export const STEPS = Object.freeze([
 /** Every theme, grouped for the picker. `swatch` is [page, card, accent,
  *  text] for the picker's thumbnail; the real colours live in
  *  ui/css/tokens.css under :root[data-theme='<id>']. Classic recreates the
- *  site's own board styles; Atrium carries the desktop themes of the Atrium
+ *  site's own board styles (and Green, in the site's green: its names and
+ *  logo); Atrium carries the desktop themes of the Atrium
  *  setup. */
 export const THEME_GROUPS = Object.freeze([
   {
@@ -58,6 +59,7 @@ export const THEME_GROUPS = Object.freeze([
       { id: 'burichan', label: 'Burichan', swatch: ['#eef2ff', '#d6daf0', '#34345c', '#000000'] },
       { id: 'tomorrow', label: 'Tomorrow', swatch: ['#1d1f21', '#282a2e', '#81a2be', '#c5c8c6'] },
       { id: 'photon', label: 'Photon', swatch: ['#eeeeee', '#dddddd', '#ff6600', '#333333'] },
+      { id: 'green', label: 'Green', swatch: ['#eef6ea', '#d3e8ca', '#0e6a3a', '#123d22'] },
     ],
   },
   {

@@ -184,6 +184,8 @@ export async function setLanguage(setting, { load = (code) => fetch(`i18n/${code
     document.documentElement.lang = code;
     translateTree(document.body);
     watch();
+    // for what translates itself (app.js: the window title)
+    document.dispatchEvent(new CustomEvent('ce-lang', { detail: code }));
   }
   return code;
 }

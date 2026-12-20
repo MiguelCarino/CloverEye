@@ -4,7 +4,7 @@
 // boards from the recorded fixture, a synthetic catalog, a canned ffmpeg
 // check, local pictures instead of the image host).
 
-import { mockAnswer, MOCK_GPU, MOCK_REFUSED } from './ai-prompt.js';
+import { mockAnswer, mockDraft, DRAFT_SYSTEM_START, MOCK_GPU, MOCK_REFUSED } from './ai-prompt.js';
 import { catalogThreads, threadTitle } from './browse-model.js';
 import { addSample, emptyBoardStats, pruneBoardStats, DAY_MS } from './stats-model.js';
 import { emptyMine } from './my-stats-model.js';
@@ -1044,7 +1044,9 @@ function makeBridge({ tauri = null, storage = null, fetchImpl = null, mock = {} 
       }
       const asked = String(messages?.at?.(-1)?.content ?? '');
       const nos = [...asked.matchAll(/No\.(\d+)/g)].map((m) => m[1]).slice(0, 3);
-      const answer = mockAnswer(nos);
+      // a drafted reply answers the post after "The post to reply to"
+      const drafting = String(messages?.[0]?.content ?? '').startsWith(DRAFT_SYSTEM_START);
+      const answer = drafting ? mockDraft(/The post to reply to:\n\[\/\w+\/ No\.(\d+)/.exec(asked)?.[1] || '0') : mockAnswer(nos);
       aiJobs.set(id, false);
       (async () => {
         await sleep(Math.min(delay, 200));

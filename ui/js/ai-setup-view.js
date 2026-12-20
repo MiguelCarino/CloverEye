@@ -550,6 +550,33 @@ export function assistantControls({ ai, detect, onChange, onDetect, onUnload = n
           h('p', { class: 'field__hint', text: 'For summaries and simple questions a small model (1 to 4 billion parameters) is enough, and quick; bigger ones answer harder questions better.' }),
         )
       : null,
+    // opt-in on its own: off until switched on here or in setup
+    ai.enabled
+      ? h(
+          'div',
+          { class: 'switch-row' },
+          h(
+            'div',
+            { class: 'switch-row__text' },
+            h('div', { class: 'switch-row__title', id: 'sw-ai-drafts-t', text: 'Draft replies' }),
+            h('div', {
+              class: 'switch-row__desc',
+              id: 'sw-ai-drafts-d',
+              text: 'Adds Draft to the reply form: the assistant writes a reply to the post you quote (or the opening post) into the comment box. Nothing is posted: you read it, change it and post it yourself.',
+            }),
+          ),
+          h('button', {
+            type: 'button',
+            class: 'switch',
+            role: 'switch',
+            'aria-checked': String(ai.drafts === true),
+            'aria-labelledby': 'sw-ai-drafts-t',
+            'aria-describedby': 'sw-ai-drafts-d',
+            'data-key': 'switch-ai-drafts',
+            onclick: () => set({ drafts: !ai.drafts }),
+          }),
+        )
+      : null,
     full
       ? h(
           'div',

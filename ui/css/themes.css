@@ -190,6 +190,49 @@
   --op-border: transparent;
 }
 
+/* Green: not one of the site's styles, but its green (the names, the
+   clover of its logo) on pale mint, laid out like the classic ones. */
+:root[data-theme='green'] {
+  color-scheme: light;
+  --tag-s: 55%;
+  --tag-l: 32%;
+  --tag-bg-a: 0.12;
+  --bg: #eef6ea;
+  --bg-sunken: #e1eedb;
+  --surface: #d3e8ca;
+  --surface-2: #c6e0bb;
+  --surface-3: #b8d7ab;
+  --border: #b0d0a3;
+  --border-strong: #6f9e62;
+  --text: #123d22;
+  --text-muted: #24502f;
+  --text-faint: #2f5c3a;
+  --accent: #0e6a3a;
+  --accent-hover: #0a5530;
+  --accent-soft: rgb(14 106 58 / 0.12);
+  --accent-line: rgb(14 106 58 / 0.45);
+  --on-accent: #ffffff;
+  --focus: #0e6a3a;
+  --ok: #0e6a3a;
+  --ok-soft: rgb(14 106 58 / 0.12);
+  --danger: #a40000;
+  --danger-soft: rgb(164 0 0 / 0.1);
+  --warn: #7a5000;
+  --warn-soft: rgb(122 80 0 / 0.12);
+  --greentext: #4a630c;
+  --spoiler: #000000;
+  --shadow-1: none;
+  --shadow-2: 0 6px 20px rgb(18 61 34 / 0.18);
+  --scrim: rgb(10 40 20 / 0.35);
+  --post-name: #0e6a3a;
+  --post-sub: #8c1d18;
+  --quotelink: #b0160e;
+  --quotelink-bg: transparent;
+  --post-radius: 0;
+  --op-bg: transparent;
+  --op-border: transparent;
+}
+
 /* -------------------------------------------------------------- atrium */
 
 :root[data-theme='cyberpunk'] {

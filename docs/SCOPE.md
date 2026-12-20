@@ -82,9 +82,15 @@ The owner's requirement is that the UI is modern. Concretely:
   code tags).
 - **Theme variants** (owner decision, 4 November 2026), all on the same
   tokens (`ui/css/themes.css`): **Classic**, the site's own board styles
-  (Yotsuba, Yotsuba B, Futaba, Burichan, Tomorrow, Photon), and **Atrium**,
+  (Yotsuba, Yotsuba B, Futaba, Burichan, Tomorrow, Photon; and Green, the
+  site's green on pale mint, owner request, 20 December 2026), and **Atrium**,
   the desktop themes of the owner's Atrium setup (Cyberpunk, Matrix, Aero
-  Glass, Windows 95, Lo-fi, Luna, Moe, Orbit, Orchard, Orchard Dark).
+  Glass, Windows 95, Lo-fi, Luna, Moe, Orbit, Orchard, Orchard Dark). A
+  thread's Update and a catalog's Refresh are filled with the theme's
+  accent (owner request, 20 December 2026).
+- **Language**: its own section in Settings, first, and a choice on setup's
+  Welcome step that switches the setup at once (owner request, 20 December
+  2026).
 - **Logo**: a golden four-leaf clover with a dark centre, drawn in a
   simple oekaki (hand-drawn) style, with a short start-up animation (owner
   decisions, 4 and 5 November 2026). Gold, never green.
@@ -168,6 +174,12 @@ that adds a step shows only the new steps, not the whole flow.
   llama.cpp's server itself with a small model picked by the graphics
   card's memory, for summaries and simple questions about threads (owner
   request, 20 December 2026); it stops with the app.
+- **Drafted replies** (opt-in, owner request, 20 December 2026): with Draft
+  replies switched on (setup's Assistant step or Settings → Assistant), a
+  reply's form has a Draft button: the assistant writes a reply to the post
+  quoted last (or the opening post) into the comment box, from what else is
+  written there as notes. It never posts: the person reads, edits and posts
+  it.
 - **Desktop notifications** for replies to (You) (desktop app only).
 - **Filters**: by regex on comment, subject, name, tripcode, ID, filename, or
   by file MD5; per board or global; **hide** or **highlight**; import/export

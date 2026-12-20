@@ -10,6 +10,7 @@ import { confirmDialog } from './offline.js';
 import { putFile, getFile, delFile, moveFile, sweepFiles } from './reply-files.js';
 import { log } from './log.js';
 import { errorKind, fileKind, postResultKind } from './log-model.js';
+import { cleanDraft } from './ai-prompt.js';
 
 /**
  * @param {object} o
@@ -30,6 +31,11 @@ import { errorKind, fileKind, postResultKind } from './log-model.js';
  * @param {(text: string, anchor: Element) => void} [o.onSavePasta]
  *   the form's "Save as pasta" button: keeps the comment as a pasta of the
  *   person's own (the shell asks for its title)
+ * @param {object} [o.drafter]   the form's Draft button (the assistant; opt-in):
+ *   ready() → whether to show it; has(board, thread, no) → whether a post is
+ *   in that thread; start({ id, board, thread, target, quotes, notes }, onEvent)
+ *   streams { type: 'text', text } | { type: 'done' } | { type: 'error', message };
+ *   stop(id)
  */
 const DRAFTS_KEY = 'clovereye-drafts';
 const SAVED_KEY = 'clovereye-saved-replies';
@@ -167,7 +173,7 @@ export function postSelection(post) {
   }
 }
 
-export function createComposer({ bridge, getSettings, saveSettings, getBoard, onPosted, onSitePage = null, onPending = null, paneFor = null, library = null, onPastas = null, onSavePasta = null }) {
+export function createComposer({ bridge, getSettings, saveSettings, getBoard, onPosted, onSitePage = null, onPending = null, paneFor = null, library = null, onPastas = null, onSavePasta = null, drafter = null }) {
   const drafts = loadDrafts(); // "board/thread" → { com, sub, email, at }
   // What this window changed in `drafts` and has not stored yet (key →
   // entry; an empty entry is a delete): only these are written, so another
@@ -518,6 +524,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
 
   /** Takes the form down without a trace (no draft kept: the caller did). */
   function dropForm() {
+    stopDraft('closed');
     clearInterval(tick);
     tick = null;
     const node = el;
@@ -1370,7 +1377,8 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
   }
 
   async function submit() {
-    if (!st || st.busy) return;
+    // Ctrl+Enter while a draft is under way: the comment is about to change
+    if (!st || st.busy || st.ai?.status === 'running') return;
     const s = getSettings();
     const isThread = !st.thread;
     st.problems = C.preflight({
@@ -1760,6 +1768,143 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
     );
   }
 
+  // ------------------------------------------- Draft (the assistant, opt-in)
+
+  let draftSeq = 0;
+
+  /** Whether the form offers Draft: a reply (not a new thread), with the
+   *  assistant on and drafting switched on. */
+  const canDraft = () => Boolean(st && st.thread && drafter?.ready?.());
+
+  /** Draft: the assistant writes a reply to the post quoted last (or the
+   *  opening post). What else is in the comment goes as notes; the draft
+   *  then takes their place under the quote lines, as one edit (Ctrl+Z
+   *  brings the notes back). Nothing is posted. */
+  function startDraft() {
+    if (!st || st.busy || st.ai?.status === 'running' || !canDraft()) return;
+    const mine = st;
+    const target = C.draftTarget(st.com, st.thread, (no) => drafter.has(mine.board, mine.thread, no));
+    const { quotes, notes } = C.draftParts(st.com);
+    const id = `draft-${Date.now()}-${++draftSeq}`;
+    const t0 = performance.now();
+    st.ai = { id, target, text: '', status: 'running', error: '' };
+    // what was asked: counts, never the comment
+    log.info('post', 'draft.asked', { board: st.board, thread: st.thread, op: target === st.thread, quotes: quotes.length, notesChars: notes.length });
+    draw('keep');
+    el?.querySelector('[data-key="compose-draft-stop"]')?.focus({ preventScroll: true });
+    const onEvent = (ev) => {
+      const live = st === mine && mine.ai?.id === id && mine.ai.status === 'running';
+      if (!live) {
+        if (ev?.type === 'text') drafter.stop(id);
+        return;
+      }
+      if (ev?.type === 'text') {
+        mine.ai.text += String(ev.text || '');
+        // shown as it will go in (no >>N, no quotation marks round it)
+        const n = el?.querySelector('[data-ai-text]');
+        if (n) n.textContent = cleanDraft(mine.ai.text);
+        else draw('keep');
+      } else if (ev?.type === 'done') {
+        const text = cleanDraft(mine.ai.text);
+        const ms = Math.round(performance.now() - t0);
+        if (!text) {
+          mine.ai.status = 'error';
+          mine.ai.error = 'The assistant wrote nothing. Try again, or with another model.';
+          log.warn('post', 'draft.empty', { ms, chars: mine.ai.text.length });
+          draw('keep');
+          return;
+        }
+        mine.ai = null;
+        draw();
+        setComment(C.withDraft(mine.com, text));
+        log.info('post', 'draft.done', { ms, chars: text.length });
+      } else if (ev?.type === 'error') {
+        mine.ai.status = 'error';
+        mine.ai.error = String(ev.message || 'The assistant did not answer.');
+        log.warn('post', 'draft.failed', { kind: errorKind(ev.message), ms: Math.round(performance.now() - t0) });
+        draw('keep');
+      }
+    };
+    try {
+      drafter.start({ id, board: st.board, thread: st.thread, target, quotes, notes }, onEvent);
+    } catch (e) {
+      onEvent({ type: 'error', message: e?.message || String(e) });
+    }
+  }
+
+  /** Stops a draft under way (Stop, the form closing or going), or takes a
+   *  failed one's message away. */
+  function stopDraft(why = 'stop') {
+    const a = st?.ai;
+    if (!a) return;
+    if (a.status === 'running') {
+      drafter?.stop(a.id);
+      log.info('post', 'draft.stopped', { why, chars: a.text.length });
+    }
+    st.ai = null;
+  }
+
+  /** The comment replaced by `text` as an edit of the field (one undo
+   *  step, the input event); by hand where the webview does not take it. */
+  function setComment(text) {
+    if (!st) return;
+    const ta = el?.querySelector('[data-key="compose-com"]');
+    // minimised meanwhile (the box is hidden: no focus, and an insert
+    // would land in whatever has it): set, there when the form opens again
+    if (ta && !st.min && ta.getClientRects().length) ta.focus({ preventScroll: true });
+    if (!ta || document.activeElement !== ta) {
+      if (ta) ta.value = text;
+      st.com = text;
+      st.caret = text.length;
+      typed();
+      return;
+    }
+    ta.setSelectionRange(0, ta.value.length);
+    let done = false;
+    try {
+      done = document.execCommand('insertText', false, text) && ta.value === text;
+    } catch (_) {
+      done = false;
+    }
+    if (!done) {
+      ta.value = text;
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    ta.setSelectionRange(text.length, text.length);
+    if (st) st.caret = text.length;
+  }
+
+  /** The draft under way (what the model has written so far, Stop), or why
+   *  it failed (Close). */
+  function draftBlock() {
+    const a = st?.ai;
+    if (!a) return null;
+    const running = a.status === 'running';
+    return h(
+      'div',
+      { class: `composer__ai${running ? '' : ' composer__ai--error'}`, 'data-key': 'compose-draft-box' },
+      h(
+        'div',
+        { class: 'composer__ai-head', role: 'status' },
+        icon(running ? 'sparkle' : 'info'),
+        h('span', { text: running ? `Drafting a reply to >>${a.target}…` : a.error }),
+        h('button', {
+          type: 'button',
+          class: 'link-btn',
+          'data-key': 'compose-draft-stop',
+          onclick: () => {
+            stopDraft('stop');
+            draw();
+            focusComment();
+          },
+          text: running ? 'Stop' : 'Close',
+        }),
+      ),
+      // the model's words as they come: never translated
+      running && a.text ? h('p', { class: 'composer__ai-text', translate: 'no', 'data-ai-text': '', text: cleanDraft(a.text) }) : null,
+    );
+  }
+
   /** Draws the form. 'keep' keeps focus and caret where they were. */
   function draw(focus = 'none') {
     if (!st) return;
@@ -1846,6 +1991,9 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
             class: 'input composer__com',
             rows: '6',
             'data-key': 'compose-com',
+            // a draft under way takes the comment's place when it is done
+            readonly: st.ai?.status === 'running',
+            'aria-busy': st.ai?.status === 'running' ? 'true' : null,
             onblur: (e) => st && (st.caret = e.target.selectionStart),
             oninput: (e) => {
               st.com = e.target.value;
@@ -1879,6 +2027,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
           }),
         ),
         h('div', { class: 'composer__count', 'data-com-count': '', text: `${st.com.length} / ${max}` }),
+        draftBlock(),
         h(
           'div',
           { class: 'composer__file' },
@@ -1939,6 +2088,22 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
         h(
           'span',
           { class: 'composer__actions' },
+          // Draft: the assistant writes a reply (opt-in; only for a reply)
+          canDraft()
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'icon-btn composer__draft',
+                  'aria-label': 'Draft a reply with the assistant',
+                  title: 'Draft a reply with the assistant: to the post you quote last, or the opening post. What else you wrote is used as notes.',
+                  'data-key': 'compose-draft',
+                  disabled: st.busy || st.ai?.status === 'running',
+                  onclick: startDraft,
+                },
+                icon('sparkle'),
+              )
+            : null,
           // the pre-written posts (the shell's pastas popup) for this form
           onPastas
             ? h(
@@ -1987,7 +2152,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
             icon('bookmark'),
             'Save for later',
           ),
-          h('button', { type: 'button', class: 'btn btn--primary', 'data-key': 'compose-submit', disabled: st.busy, onclick: submit }, icon('reply'), st.busy ? 'Posting…' : 'Post'),
+          h('button', { type: 'button', class: 'btn btn--primary', 'data-key': 'compose-submit', disabled: st.busy || st.ai?.status === 'running', onclick: submit }, icon('reply'), st.busy ? 'Posting…' : 'Post'),
         ),
       ),
     );

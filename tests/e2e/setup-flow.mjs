@@ -68,7 +68,7 @@ const ghostGone = (page) =>
   check('Yotsuba replies are the classic colour', replyBg === 'rgb(240, 224, 214)', replyBg);
   await page.locator('label:has(input[name="theme"][value="cyberpunk"])').click();
   check('Atrium theme applies (Cyberpunk)', (await page.getAttribute('html', 'data-theme')) === 'cyberpunk');
-  check('19 themes offered in 3 groups', (await page.locator('input[name="theme"]').count()) === 19 && (await page.locator('.theme-picker__group').count()) === 3);
+  check('20 themes offered in 3 groups', (await page.locator('input[name="theme"]').count()) === 20 && (await page.locator('.theme-picker__group').count()) === 3);
   await page.locator('label:has(input[name="theme"][value="dark"])').click();
   await page.locator('label:has(input[name="density"][value="comfortable"])').click();
   check('setup never shows an NSFW switch', (await page.locator('#setup [data-key="switch-nsfw"]').count()) === 0);

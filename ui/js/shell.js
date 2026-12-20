@@ -33,7 +33,8 @@ import * as SM from './stats-model.js';
 import { createStats } from './stats.js';
 import { statsView, statusText, FOURSTATS_URL } from './stats-view.js';
 import { askView, newAsk, stopAsk } from './ai-view.js';
-import { aiReady, extraPort } from './ai-model.js';
+import { aiReady, draftReady, extraPort, corpus as aiCorpus, aiErrorText, AI_CTX } from './ai-model.js';
+import { draftMessages } from './ai-prompt.js';
 import { idleDetect, runDetect, runMemory, serverActions, startAtLaunch, unloadModel } from './ai-setup-view.js';
 import { openLogDialog } from './log-dialog.js';
 import { createLibrary } from './library.js';
@@ -48,7 +49,7 @@ import * as P from './pasta-model.js';
 import * as K from './keys-model.js';
 import { openPastas, pastasOpen, savePastaFrom } from './pasta-view.js';
 import { log } from './log.js';
-import { tr } from './i18n.js';
+import { tr, currentLang } from './i18n.js';
 import { errorKind, viewFields, changedKeys, keysFields, createTally, onlyDiagnosticsDiffer } from './log-model.js';
 
 /** A catalog is fetched again on its own after this long (manual Refresh
@@ -2054,7 +2055,47 @@ export function openShell({
     onPosted: (p) => posted(p),
     onPastas: (anchor, where) => openPastasFor(anchor, where),
     onSavePasta: (text, anchor) => savePasta(text, anchor),
+    drafter: {
+      ready: () => draftReady(settings.ai),
+      has: (board, thread, no) => Boolean(st.threads[tkey(board, thread)]?.posts?.some((p) => p.no === no)),
+      start: (job, onEvent) => draftReply(job, onEvent),
+      stop: (id) => bridge.aiStop?.(id),
+    },
   });
+
+  /** The reply form's Draft (opt-in): the assistant writes a reply to
+   *  `target` from what is loaded of the thread: its opening post, the
+   *  posts the target quotes, a few just before it. Hidden and filtered
+   *  posts stay out, as they do for Ask. */
+  function draftReply({ id, board, thread, target, quotes = [], notes = '' }, onEvent) {
+    const ai = settings.ai;
+    const docs = aiCorpus(aiSources('thread', { kind: 'thread', board, no: thread }));
+    const at = docs.findIndex((d) => d.no === target);
+    if (at < 0) {
+      onEvent({ type: 'error', message: 'That post is not loaded here (or it is hidden), so there is nothing to reply to.' });
+      return;
+    }
+    const post = docs[at];
+    const op = docs.find((d) => d.op) || null;
+    const cites = new Set([...post.text.matchAll(/(?<!>)>>(\d+)/g)].map((m) => Number(m[1])));
+    const quoted = docs.filter((d) => cites.has(d.no) && d.no !== post.no && !d.op).slice(-3);
+    const recent = docs.slice(0, at).filter((d) => !d.op && !cites.has(d.no)).slice(-8);
+    const messages = draftMessages({ target: post, op, quoted, recent, quotes, notes, lang: currentLang() });
+    // sizes and counts, never the posts or the draft
+    log.info('ai', 'ai.draft.asked', {
+      server: String(ai.kind || ''),
+      model: String(ai.model || ''),
+      board,
+      thread,
+      op: post.op,
+      quoted: quoted.length,
+      recent: recent.length,
+      notesChars: notes.length,
+      promptChars: messages.reduce((n, m) => n + m.content.length, 0),
+    });
+    const relay = (ev) => onEvent(ev?.type === 'error' ? { type: 'error', message: aiErrorText(ev.message, ai) } : ev);
+    Promise.resolve(bridge.aiChat({ id, kind: ai.kind, port: ai.port, model: ai.model, messages, numCtx: AI_CTX.normal }, relay)).catch((e) => relay({ type: 'error', message: e?.message || e }));
+  }
 
   // ------------------------------------------------- pre-written posts (pastas)
 

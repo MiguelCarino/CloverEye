@@ -3573,6 +3573,68 @@ video.post__media {
   color: var(--danger);
 }
 
+/* Draft (compose.js draftBlock): the assistant's reply as it comes, or why
+   it failed */
+.composer__ai {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+}
+
+.composer__ai--error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.composer__ai-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.composer__ai-head > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer__ai:not(.composer__ai--error) .composer__ai-head .icon {
+  color: var(--accent);
+  animation: composer-ai-pulse 1.2s ease-in-out infinite;
+}
+
+.composer__ai-text {
+  margin: 0;
+  max-height: 7.5em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+
+.composer__com[readonly] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+@keyframes composer-ai-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__ai:not(.composer__ai--error) .composer__ai-head .icon {
+    animation: none;
+  }
+}
+
 .composer__file {
   display: flex;
   flex-wrap: wrap;
