@@ -822,7 +822,6 @@
  "Delete this saved reply": "Borrar esta respuesta guardada",
  "Delete this saved reply?": "¿Borrar esta respuesta guardada?",
  "Drag across the picture, or scroll over it, to see the choices": "Arrastra sobre la imagen, o desplázate sobre ella, para ver las opciones",
- "Expires in {0} s. Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "Caduca en {0} s. Desliza, arrastra o desplázate sobre la imagen, o usa ←/→; Enter conserva una opción.",
  "Fill the thread’s pane": "Ocupar el panel del hilo",
  "Fill the window": "Ocupar la ventana",
  "Not posted": "No publicado",
@@ -1352,5 +1351,9 @@
  "Pause the slideshow (Space)": "Pausar la presentación (Espacio)",
  "Play the slideshow (Space)": "Reproducir la presentación (Espacio)",
  "Seconds per file": "Segundos por archivo",
- "Seconds per file (− and +)": "Segundos por archivo (− y +)"
+ "Seconds per file (− and +)": "Segundos por archivo (− y +)",
+ "Expires in {0} s": "Caduca en {0} s",
+ "Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "Desliza, arrastra o desplázate sobre la imagen, o usa ←/→; Enter conserva una opción.",
+ "Drag to change the width · double-click: default size": "Arrastra para cambiar el ancho · doble clic: tamaño predeterminado",
+ "Reply form width: drag, or ←/→ (double-click: default size)": "Ancho del formulario de respuesta: arrastra o usa ←/→ (doble clic: tamaño predeterminado)"
 }

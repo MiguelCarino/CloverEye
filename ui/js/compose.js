@@ -51,7 +51,8 @@ const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-red
 function loadSize() {
   try {
     const s = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
-    return s && Number.isFinite(s.w) && Number.isFinite(s.h) ? { w: s.w, h: s.h } : null;
+    // h is null when only the width was set (the left edge): the height stays the form's own
+    return s && Number.isFinite(s.w) && (Number.isFinite(s.h) || s.h === null) ? { w: s.w, h: s.h } : null;
   } catch (_) {
     return null;
   }
@@ -71,14 +72,18 @@ function fitSize(size) {
   if (!size) return null;
   const maxW = Math.max(MIN_W, innerWidth - 32);
   const maxH = Math.max(MIN_H, innerHeight - 80);
-  return { w: Math.round(Math.min(maxW, Math.max(MIN_W, size.w))), h: Math.round(Math.min(maxH, Math.max(MIN_H, size.h))) };
+  const w = Math.round(Math.min(maxW, Math.max(MIN_W, size.w)));
+  return { w, h: Number.isFinite(size.h) ? Math.round(Math.min(maxH, Math.max(MIN_H, size.h))) : null };
 }
 const POSTING_ELSEWHERE = 'This reply is being posted in another window.';
 // Windows tell each other which reply files they hold (the sweep: liveFiles).
 const FILES_CHANNEL = 'clovereye-reply-files';
 
 /** The captcha's time left, and how to use it. */
-const expiresText = (s) => (s > 0 ? `Expires in ${s} s. Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.` : 'Expired: get a new one.');
+const expiresText = (s) => (s > 0 ? `Expires in ${s} s` : 'Expired: get a new one.');
+/** How to answer, where it does not take a line of the form: the slider's
+ *  description and the time left's tooltip. */
+const CAPTCHA_HOW = 'Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.';
 
 // Where the person moved the form: how far from its corner, as a translate
 // ({ x, y }, negative = left / up), kept like the size.
@@ -202,6 +207,11 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
     const s = fitSize(size);
     if (!node || !s || st?.min || mode !== 'float') return;
     node.style.width = `${s.w}px`;
+    if (s.h === null) {
+      node.style.removeProperty('height');
+      node.style.removeProperty('max-height');
+      return;
+    }
     node.style.height = `${s.h}px`;
     node.style.maxHeight = 'none';
   }
@@ -227,7 +237,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
   function startMove(e) {
     // folded, the form is a pill in the tray's place: it does not move
     if (e.button !== 0 || !el || st?.min || mode !== 'float') return;
-    if (e.target.closest('button, input, textarea, select, a, .composer__grip')) return;
+    if (e.target.closest('button, input, textarea, select, a, .composer__grip, .composer__edge')) return;
     const from = pos || { x: 0, y: 0 };
     const x0 = e.clientX;
     const y0 = e.clientY;
@@ -279,7 +289,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
 
   function resetPos(e) {
     if (mode !== 'float' || st?.min) return;
-    if (e.target.closest('button, input, .composer__grip')) return;
+    if (e.target.closest('button, input, .composer__grip, .composer__edge')) return;
     pos = null;
     savePos(null);
     applyPos(el);
@@ -376,6 +386,61 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
       onkeydown: keys,
       ondblclick: reset,
     });
+  }
+
+  // The left edge (the form is anchored on the right): its width only,
+  // dragged or with ←/→ on it; the height stays what it was (the form's
+  // own, or the corner grip's). Double-click: the default width.
+  function edge() {
+    const width = (w) => {
+      size = fitSize({ w, h: size?.h ?? null });
+      applySize(el);
+      applyPos(el);
+      node.setAttribute('aria-valuenow', String(size.w));
+    };
+    const start = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const w0 = el.getBoundingClientRect().width;
+      const x0 = e.clientX;
+      const move = (ev) => width(w0 - (ev.clientX - x0));
+      const up = () => {
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        el?.classList.remove('composer--resizing');
+        saveSize(size);
+      };
+      el.classList.add('composer--resizing');
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+    };
+    const keys = (e) => {
+      const d = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      width(el.getBoundingClientRect().width + d * (e.shiftKey ? 60 : 20));
+      saveSize(size);
+    };
+    const reset = () => {
+      size = null; // as the corner grip's double-click: the stylesheet's size again
+      saveSize(null);
+      draw('keep');
+    };
+    const node = h('div', {
+      class: 'composer__edge',
+      role: 'separator',
+      'aria-orientation': 'vertical',
+      'aria-label': 'Reply form width: drag, or ←/→ (double-click: default size)',
+      'aria-valuemin': String(MIN_W),
+      'aria-valuenow': String(Math.round(fitSize(size)?.w || 0) || ''),
+      title: 'Drag to change the width · double-click: default size',
+      tabindex: '0',
+      'data-key': 'compose-edge',
+      onpointerdown: start,
+      onkeydown: keys,
+      ondblclick: reset,
+    });
+    return node;
   }
 
   const key = (board, thread) => `${board}/${thread || 0}`;
@@ -523,7 +588,45 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
 
 
   /** Takes the form down without a trace (no draft kept: the caller did). */
+  // The attached file's preview: one object URL at a time, for the file
+  // the form shows; let go when the file changes or the form goes.
+  let preview = null; // { file, url }
+  function previewUrl(file) {
+    if (preview?.file === file) return preview.url;
+    dropPreview();
+    if (!file?.bytes?.length) return '';
+    // with no type (a pasted file can lack one) the browser sniffs the bytes
+    const url = URL.createObjectURL(new Blob([file.bytes], { type: file.type || '' }));
+    preview = { file, url };
+    return url;
+  }
+  function dropPreview() {
+    if (preview) URL.revokeObjectURL(preview.url);
+    preview = null;
+  }
+
+  /** The attached file as a small picture, so the person sees the right
+   *  one went in: an image itself, a video's first frame, a PDF's name. */
+  function filePreview(file) {
+    const name = String(file.name || '');
+    const type = String(file.type || '');
+    const kind = /^image\//.test(type) || /\.(jpe?g|png|gif)$/i.test(name) ? 'image' : /^video\//.test(type) || /\.(webm|mp4)$/i.test(name) ? 'video' : 'other';
+    const url = kind === 'other' ? '' : previewUrl(file);
+    const fresh = st?.fileFresh;
+    if (st) st.fileFresh = false;
+    return h(
+      'figure',
+      { class: `composer__preview${fresh ? ' composer__preview--new' : ''}`, 'data-key': 'compose-preview', title: name, 'aria-label': `Attached: ${name}` },
+      kind === 'image' && url
+        ? h('img', { src: url, alt: '', decoding: 'async', draggable: 'false' })
+        : kind === 'video' && url
+          ? h('video', { src: `${url}#t=0.1`, muted: true, preload: 'metadata', playsinline: true, 'aria-hidden': 'true', tabindex: '-1' })
+          : h('span', { class: 'composer__preview-ext', text: (name.match(/\.([a-z0-9]{1,5})$/i)?.[1] || 'file').toUpperCase() }),
+    );
+  }
+
   function dropForm() {
+    dropPreview();
     stopDraft('closed');
     clearInterval(tick);
     tick = null;
@@ -1271,8 +1374,25 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
       ms: Math.round(performance.now() - t0),
     });
     draw('keep');
-    // The slider takes the keys at once, unless something is being typed.
-    if (st.captcha.state === 'ready' && !typing()) focusSlider();
+    // The slider takes the keys at once, unless something is being typed;
+    // on a window too short for the whole form, the form scrolls itself to
+    // show all of the captcha.
+    if (st.captcha.state === 'ready' && !typing()) {
+      revealCaptcha();
+      focusSlider();
+    }
+  }
+
+  /** Scrolls the form (only it, only if it has to) so the captcha shows
+   *  whole: its foot in view, never past its top. */
+  function revealCaptcha() {
+    const body = el?.querySelector('.composer__body');
+    const cap = el?.querySelector('.composer__captcha');
+    if (!body || !cap || body.scrollHeight <= body.clientHeight + 1) return;
+    const b = body.getBoundingClientRect();
+    const c = cap.getBoundingClientRect();
+    const below = c.bottom - b.bottom + 12;
+    if (below > 0) body.scrollTop += Math.min(below, Math.max(0, c.top - b.top - 8));
   }
 
   const typing = () => {
@@ -1371,6 +1491,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
     const name = file.name || 'pasted.png';
     log.info('post', 'file.attached', { type: fileKind(file), bytes: bytes.length, replaced: Boolean(mine.file) });
     mine.file = { name, size: bytes.length, type: file.type || '', bytes, randomName: C.randomFileName(name) };
+    mine.fileFresh = true; // its preview flashes once: this is what went in
     putFile(fileKey(key(mine.board, mine.thread)), mine.file); // kept with the reply
     typed();
     draw('keep');
@@ -1606,7 +1727,15 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
     const picture = (n) => {
       const src = n === 0 ? task.promptImg : task.items[n - 1];
       return src
-        ? h('img', { class: 'captcha__img', src, draggable: 'false', alt: n === 0 ? 'The captcha’s question' : `Choice ${n} of ${count}` })
+        ? h('img', {
+            class: 'captcha__img',
+            src,
+            draggable: 'false',
+            alt: n === 0 ? 'The captcha’s question' : `Choice ${n} of ${count}`,
+            // a picture arriving after the form was drawn makes the captcha
+            // taller: still whole while the person is working in it
+            onload: () => el?.querySelector('.composer__captcha')?.contains(document.activeElement) && revealCaptcha(),
+          })
         : h('span', { class: 'field__hint', text: 'Slide to see the choices.' });
     };
     const valueText = (n) => (n === 0 ? 'the question' : `choice ${n} of ${count}`);
@@ -1683,8 +1812,8 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
           focusSlider();
         },
       },
-      progress,
-      task.prompt ? h('p', { class: 'captcha__prompt', text: task.prompt }) : null,
+      // the steps and the question share a line (the form fits without scrolling)
+      h('div', { class: 'captcha__head' }, progress, task.prompt ? h('p', { class: 'captcha__prompt', text: task.prompt }) : null),
       h(
         'div',
         { class: 'captcha__view' },
@@ -1718,6 +1847,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
         class: 'captcha__slider',
         'aria-label': `Step ${c.step + 1} of ${c.tasks.length}: slide through the ${count} choices`,
         'aria-valuetext': valueText(c.current),
+        'aria-description': CAPTCHA_HOW,
         'data-key': 'compose-slider',
         // WebKit does not focus a range input that is clicked: it is given
         // the focus here, so the arrow keys work right after a slide.
@@ -1746,8 +1876,8 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
           c.step + 1 < c.tasks.length ? `This one · next (${c.step + 1}/${c.tasks.length})` : 'This one · done',
         ),
         again,
+        h('span', { class: 'field__hint captcha__left', 'data-captcha-left': '', title: CAPTCHA_HOW, text: expiresText(left) }),
       ),
-      h('p', { class: 'field__hint', 'data-captcha-left': '', text: expiresText(left) }),
     );
   }
 
@@ -1930,6 +2060,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
         'div',
         { class: 'composer__head', onpointerdown: startMove, ondblclick: resetPos },
         st.min || mode !== 'float' ? null : grip(),
+        st.min || mode !== 'float' ? null : edge(),
         st.min
           ? h(
               'button',
@@ -1985,8 +2116,11 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
         isThread || info?.require_subject
           ? field('Subject', h('input', { class: 'input', value: st.sub, maxlength: '100', 'data-key': 'compose-sub', oninput: (e) => ((st.sub = e.target.value), typed()) }))
           : null,
-        field(
-          'Comment',
+        // the count on the label's line (a line of its own cost the captcha room)
+        h(
+          'label',
+          { class: 'composer__field' },
+          h('span', { class: 'composer__label composer__label--split' }, h('span', { text: 'Comment' }), h('span', { class: 'composer__count', 'data-com-count': '', text: `${st.com.length} / ${max}` })),
           h('textarea', {
             class: 'input composer__com',
             rows: '6',
@@ -2026,11 +2160,11 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
             },
           }),
         ),
-        h('div', { class: 'composer__count', 'data-com-count': '', text: `${st.com.length} / ${max}` }),
         draftBlock(),
         h(
           'div',
           { class: 'composer__file' },
+          st.file ? filePreview(st.file) : null,
           h(
             'label',
             { class: 'btn btn--sm' },
@@ -2050,7 +2184,7 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
                 { class: 'composer__filename' },
                 `${C.uploadName(st.file, st.randomName)} · ${(st.file.size / 1024 / 1024).toFixed(2)} MB${fileLimit ? ` of ${(fileLimit / 1024 / 1024).toFixed(0)} MB` : ''}`,
                 st.randomName ? h('span', { class: 'composer__origname', translate: 'no', title: 'The file’s own name, not sent', text: st.file.name }) : null,
-                h('button', { type: 'button', class: 'link-btn', 'data-key': 'compose-file-remove', onclick: () => ((st.file = null), delFile(fileKey(key(st.board, st.thread))), typed(), draw('keep')), text: 'Remove' }),
+                h('button', { type: 'button', class: 'link-btn', 'data-key': 'compose-file-remove', onclick: () => ((st.file = null), dropPreview(), delFile(fileKey(key(st.board, st.thread))), typed(), draw('keep')), text: 'Remove' }),
               )
             : h('span', { class: 'field__hint', text: 'or drop / paste one here' }),
           !st.file && library?.available()
@@ -2073,7 +2207,9 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
             ? h('label', { class: 'checkline' }, h('input', { type: 'checkbox', checked: st.spoiler, 'data-key': 'compose-spoiler', onchange: (e) => (st.spoiler = e.target.checked) }), h('span', { text: 'Spoiler the image' }))
             : null,
         ),
-        h('div', { class: 'composer__captcha' }, captchaBlock()),
+        // reaching the captcha (Tab, a click on it, Post with only it left)
+        // shows all of it on a window too short for the whole form
+        h('div', { class: 'composer__captcha', onfocusin: () => revealCaptcha() }, captchaBlock()),
         st.problems.length
           ? h('ul', { class: 'composer__problems', role: 'alert', tabindex: '-1' }, st.problems.map((p) => h('li', { text: p.message })))
           : null,
@@ -2082,12 +2218,25 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
       h(
         'div',
         { class: 'composer__foot' },
-        onSitePage
-          ? h('button', { type: 'button', class: 'link-btn', 'data-key': 'compose-site', onclick: () => onSitePage(st.board, st.thread, 0), text: 'Post on the site’s page instead' })
-          : null,
         h(
           'span',
           { class: 'composer__actions' },
+          // the site's own page: an icon on the buttons' line (as a line of
+          // its own it cost the captcha room)
+          onSitePage
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'icon-btn composer__site',
+                  'aria-label': 'Post on the site’s page instead',
+                  title: 'Post on the site’s page instead',
+                  'data-key': 'compose-site',
+                  onclick: () => onSitePage(st.board, st.thread, 0),
+                },
+                icon('external'),
+              )
+            : null,
           // Draft: the assistant writes a reply (opt-in; only for a reply)
           canDraft()
             ? h(
@@ -2157,9 +2306,15 @@ export function createComposer({ bridge, getSettings, saveSettings, getBoard, on
       ),
     );
     applySize(next);
+    // a redraw keeps where the form was scrolled (each captcha step redraws it)
+    const scrolled = el?.querySelector('.composer__body')?.scrollTop || 0;
     if (el) el.replaceWith(next);
     else document.body.append(next);
     el = next;
+    if (scrolled) {
+      const body = el.querySelector('.composer__body');
+      if (body) body.scrollTop = scrolled;
+    }
     applyPos(el);
     paneBox = '';
     placeOver();

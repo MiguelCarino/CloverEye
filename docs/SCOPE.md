@@ -209,6 +209,11 @@ that adds a step shows only the new steps, not the whole flow.
   countdowns, all shown before posting so a post doesn't bounce.
 - **Clean images before upload** (Files' scrub logic: strip EXIF/GPS from
   JPEG, text chunks from PNG), on by default with a one-line report.
+- **The reply form** (owner request, 24 December 2026): a pasted, dropped
+  or picked file shows as a small preview beside its name; the form's left
+  edge changes its width; the captcha fits without scrolling from 1280 × 800
+  up, the panes' header buttons still clear (on a shorter window the form
+  scrolls itself to it when it is reached).
 
 ### 3.4 Clip, built in (C3)
 - Drop or paste a video onto the reply form, or open Clip from the toolbar.

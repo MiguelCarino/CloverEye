@@ -822,7 +822,6 @@
  "Delete this saved reply": "この保存した返信を削除",
  "Delete this saved reply?": "この保存した返信を削除しますか?",
  "Drag across the picture, or scroll over it, to see the choices": "画像の上でドラッグするかスクロールして選択肢を表示します",
- "Expires in {0} s. Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "あと {0} 秒で期限切れです。スライド、画像の上でドラッグやスクロール、または ←/→ で選び、Enter で確定します。",
  "Fill the thread’s pane": "スレッドのペイン全体に広げる",
  "Fill the window": "ウィンドウ全体に広げる",
  "Not posted": "未投稿",
@@ -1352,5 +1351,9 @@
  "Pause the slideshow (Space)": "スライドショーを一時停止 (Space)",
  "Play the slideshow (Space)": "スライドショーを再生 (Space)",
  "Seconds per file": "1ファイルあたりの秒数",
- "Seconds per file (− and +)": "1ファイルあたりの秒数 (− と +)"
+ "Seconds per file (− and +)": "1ファイルあたりの秒数 (− と +)",
+ "Expires in {0} s": "あと {0} 秒で期限切れ",
+ "Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "スライド、画像の上でドラッグやスクロール、または ←/→ で選び、Enter で確定します。",
+ "Drag to change the width · double-click: default size": "ドラッグで幅を変更 · ダブルクリックで標準サイズ",
+ "Reply form width: drag, or ←/→ (double-click: default size)": "返信フォームの幅: ドラッグまたは ←/→ (ダブルクリックで標準サイズ)"
 }

@@ -822,7 +822,6 @@
  "Delete this saved reply": "Удалить этот сохранённый ответ",
  "Delete this saved reply?": "Удалить этот сохранённый ответ?",
  "Drag across the picture, or scroll over it, to see the choices": "Проведите по картинке или прокрутите над ней, чтобы увидеть варианты",
- "Expires in {0} s. Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "Истекает через {0} с. Двигайте ползунок, проводите или прокручивайте над картинкой, или ←/→; Enter выбирает вариант.",
  "Fill the thread’s pane": "Развернуть на панель треда",
  "Fill the window": "Развернуть на всё окно",
  "Not posted": "Не отправлено",
@@ -1352,5 +1351,9 @@
  "Pause the slideshow (Space)": "Приостановить слайд-шоу (Пробел)",
  "Play the slideshow (Space)": "Запустить слайд-шоу (Пробел)",
  "Seconds per file": "Секунд на файл",
- "Seconds per file (− and +)": "Секунд на файл (− и +)"
+ "Seconds per file (− and +)": "Секунд на файл (− и +)",
+ "Expires in {0} s": "Истекает через {0} с",
+ "Slide, drag or scroll over the picture, or use ←/→; Enter keeps a choice.": "Двигайте ползунок, проводите или прокручивайте над картинкой, или ←/→; Enter выбирает вариант.",
+ "Drag to change the width · double-click: default size": "Перетащите, чтобы изменить ширину · двойной щелчок: размер по умолчанию",
+ "Reply form width: drag, or ←/→ (double-click: default size)": "Ширина формы ответа: перетащите или ←/→ (двойной щелчок: размер по умолчанию)"
 }

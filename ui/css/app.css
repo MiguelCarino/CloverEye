@@ -3359,8 +3359,10 @@ video.post__media {
   bottom: 16px;
   z-index: 800;
   width: min(460px, calc(100vw - 32px));
-  /* leaves the panes' header buttons uncovered */
-  max-height: min(640px, calc(100vh - var(--titlebar-h) - 150px));
+  /* as tall as what is in it, up to 760 px, and never over the panes'
+     header buttons (Update, Refresh, New thread: still a click away while
+     writing); the comment box gives up its room before the body scrolls */
+  max-height: min(760px, calc(100vh - var(--titlebar-h) - 150px));
   display: grid;
   /* minmax(0, ...) keeps a wide row (the foot's buttons) inside the box */
   grid-template-columns: minmax(0, 1fr);
@@ -3457,6 +3459,39 @@ video.post__media {
   user-select: none;
 }
 
+/* the left edge: drag it for the width only (compose.js edge) */
+.composer__edge {
+  position: absolute;
+  left: -4px;
+  top: 20px;
+  bottom: 12px;
+  width: 8px;
+  z-index: 1;
+  cursor: ew-resize;
+  touch-action: none;
+  border-radius: var(--radius-pill);
+  outline: none;
+}
+
+.composer__edge::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur) ease;
+}
+
+.composer__edge:hover::after,
+.composer__edge:focus-visible::after,
+.composer--resizing .composer__edge::after {
+  opacity: 0.8;
+}
+
 /* the title bar moves the form (compose.js startMove) */
 .composer__head {
   cursor: grab;
@@ -3533,9 +3568,24 @@ video.post__media {
 .composer__body {
   overflow-y: auto;
   padding: var(--space-3);
-  display: grid;
+  /* a column where only the comment box gives: when the form reaches its
+     height, it shrinks (to 64 px) before anything has to scroll */
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
+}
+
+.composer__body > * {
+  flex: none;
+}
+
+.composer__body > .composer__field:has(.composer__com) {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  /* its label and the box's 64 px: it never shrinks past what it holds */
+  min-height: calc(64px + 1.4em + 2px);
 }
 
 .composer__row {
@@ -3557,13 +3607,20 @@ video.post__media {
 
 .composer__com {
   resize: vertical;
-  min-height: 110px;
+  flex: 1 1 auto;
+  min-height: 64px;
   font: inherit;
   font-family: var(--post-font);
 }
 
+/* "Comment" and its count, on one line */
+.composer__label--split {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .composer__count {
-  justify-self: end;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text-faint);
@@ -3647,6 +3704,53 @@ video.post__media {
   cursor: pointer;
 }
 
+/* the attached file, small, so the right one is plainly in */
+.composer__preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 54px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.composer__preview img,
+.composer__preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.composer__preview-ext {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+
+/* just attached: a short pop, and a ring that fades by itself */
+.composer__preview--new {
+  animation: ce-preview-in 1.4s ease-out;
+}
+
+@keyframes ce-preview-in {
+  0% { transform: scale(0.6); opacity: 0; box-shadow: 0 0 0 3px var(--accent); }
+  20% { transform: scale(1.06); opacity: 1; box-shadow: 0 0 0 3px var(--accent); }
+  30% { transform: scale(1); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__preview--new {
+    animation: none;
+  }
+}
+
 .composer__filename {
   display: inline-flex;
   flex-wrap: wrap;
@@ -3669,6 +3773,15 @@ video.post__media {
   display: grid;
   gap: 4px;
   font-size: var(--fs-sm);
+}
+
+/* in the form, plain lines rather than cards: the room goes to the captcha */
+.composer__checks .checkline,
+.composer__random.checkline {
+  align-items: center;
+  padding: 2px 0;
+  border: 0;
+  background: none;
 }
 
 .composer__problems {
@@ -3694,9 +3807,11 @@ video.post__media {
   /* at least the site's own box (300 by 80); a larger picture keeps its
      size up to the form's width, so the details can be compared */
   width: fit-content;
-  min-width: min(300px, 100%);
+  /* beside the object to find on a narrow form too: the picture scales */
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
-  min-height: 80px;
+  min-height: 60px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -3708,12 +3823,12 @@ video.post__media {
 /* the choice, and beside it the object to find (as the site floats it) */
 .captcha__view {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
 }
 
 .captcha__target {
+  flex: none;
   margin: 0;
   display: grid;
   justify-items: center;
@@ -3742,6 +3857,20 @@ video.post__media {
 .captcha__prompt {
   margin: 0;
   font-weight: var(--fw-semibold);
+}
+
+/* the steps and the question, on one line */
+.captcha__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.captcha__left {
+  margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
 }
 
 .captcha__steps {
@@ -3781,6 +3910,8 @@ video.post__media {
 
 .captcha__row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -4269,6 +4400,15 @@ video.post__media {
     width: auto;
   }
 
+  /* the form spans the window: no width to drag */
+  .composer__edge {
+    display: none;
+  }
+}
+
+/* Name and Options side by side down to here: stacked, they cost the
+   captcha a line */
+@media (max-width: 359px) {
   .composer__row {
     grid-template-columns: minmax(0, 1fr);
   }
